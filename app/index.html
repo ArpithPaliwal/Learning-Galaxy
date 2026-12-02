@@ -2560,6 +2560,7 @@ function cmdSources(){
   for (const c of activeCourses()) L.push({t: '▶ ' + (c.title || c.ask), k: 'course', kind:'Course', run: () => { S.course = c.id; setTab('courses'); }});
   for (const t of C('topics').values()) if (!t.hidden) L.push({t: '◎ ' + t.title, k: (STATUS[t.status]||[''])[0] + ' topic', kind:'Topic', run: () => openTopic(t.id)});
   for (const p of C('paths').values()) L.push({t: '☰ ' + p.title, k: 'path', kind:'Path', run: () => mapOpen('path', p.id)});
+  for (const x of [...C('knowledge').values()].slice(0, 300)) L.push({t: '⌬ ' + x.title, k: 'atlas knowledge ' + String(x.notes || '').slice(0, 80), kind: 'Atlas', run: () => { setTab('atlas'); setTimeout(() => window.LGAtlas && window.LGAtlas.api && window.LGAtlas.api.select(x.id, true), 200); }});
   for (const n of [...C('news').values()].slice(0, 40)) L.push({t: '⌁ ' + n.title, k: 'news ' + (n.source||''), kind:'News', run: () => { setTab('radar'); }});
   return L; }
 function cmdScore(q, it){ const t = it.t.toLowerCase(), k = it.k.toLowerCase(); if (!q) return it.kind === 'Command' ? 1 : 0; let s = 0; for (const w of q.split(/\s+/)) { if (!w) continue; const i = t.indexOf(w); if (i >= 0) s += 3 + (i < 3 ? 2 : 0); else if (k.includes(w)) s += 1.5; else { let p = 0; for (const ch of w) { p = t.indexOf(ch, p); if (p < 0) return 0; p++; } s += 0.5; } } return s + (it.kind === 'Command' ? 0.6 : 0); }

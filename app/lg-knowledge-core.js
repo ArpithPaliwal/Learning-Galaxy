@@ -181,6 +181,61 @@
     return Object.keys(sc).sort((a, b) => sc[b] - sc[a] || (a < b ? -1 : 1)).slice(0, opts.limit || 6).map((id) => ({ id, score: sc[id], why: [...new Set(why[id])] }));
   }
 
+  /* ---------- suggestions + insights ---------- */
+  const normText = (t) => ' ' + String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
+  /** Possible cross-links for one item: other items whose title is mentioned in its notes, items whose notes mention this
+   *  item's title, and items sharing 2+ tags. Never suggests something already linked (either direction), itself, or its parent/child. */
+  function suggestLinks(items, id, opts = {}) {
+    const m = byId(items); const me = m.get(id); if (!me) return [];
+    const linked = new Set([id, me.parent].filter(Boolean));
+    me.rels.forEach((r) => linked.add(r.to)); incoming(items, id).forEach((r) => linked.add(r.from));
+    items.forEach((o) => { if (o.parent === id) linked.add(o.id); });
+    const mine = normText(me.title + ' ' + me.notes), myTitle = normText(me.title); const out = [];
+    for (const o of items) {
+      if (linked.has(o.id)) continue;
+      const t = normText(o.title).trim(); let why = '';
+      if (t.length >= 4 && !STOP.has(t) && mine.includes(' ' + t + ' ')) why = `your notes mention “${o.title}”`;
+      else if (myTitle.trim().length >= 4 && normText(o.notes).includes(' ' + myTitle.trim() + ' ')) why = `“${o.title}” mentions this`;
+      else { const shared = o.meta.tags.filter((x) => me.meta.tags.includes(x)); if (shared.length >= 2) why = 'shares tags ' + shared.map((x) => '#' + x).join(' '); }
+      if (why) out.push({ id: o.id, why });
+    }
+    return out.slice(0, opts.limit || 5);
+  }
+  /** Read-only health picture of the atlas for the Insights panel. */
+  function insights(items, now = Date.now()) {
+    const hasKids = new Set(items.map((i) => i.parent).filter(Boolean));
+    const linkedIds = new Set(); items.forEach((i) => i.rels.forEach((r) => { linkedIds.add(i.id); linkedIds.add(r.to); }));
+    const orphans = items.filter((i) => !i.meta.inbox && !hasKids.has(i.id) && !linkedIds.has(i.id) && !i.topicRef && i.type !== 'area');
+    const hubs = items.map((i) => ({ id: i.id, n: relationCount(items, i.id) + items.filter((k) => k.parent === i.id).length })).filter((h) => h.n >= 3).sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1)).slice(0, 5);
+    const due = items.filter((i) => isDue(i, now));
+    const inboxId = (items.find((i) => i.meta.inbox) || {}).id;
+    return { total: items.length, links: items.reduce((n, i) => n + i.rels.length, 0), orphans: orphans.map((i) => i.id), hubs, due: due.map((i) => i.id), inbox: inboxId ? items.filter((i) => i.parent === inboxId).length : 0 };
+  }
+
+  /* ---------- starting from the Brain (opt-in, read-only on topics) ---------- */
+  const safeId = (prefix, id) => (prefix + String(id).replace(/[^A-Za-z0-9_\-.~:@+]/g, '-')).slice(0, 200);
+  /** Plan Atlas items for existing Brain categories/topics. Idempotent (deterministic ids), never touches the topics themselves:
+   *  each created item only POINTS at its topic (topicRef). Prerequisites become "prerequisite for" cross-links. */
+  function fromTopics(topics, categories, existing = []) {
+    const have = new Set(existing.map((i) => i.id)); const create = [];
+    const cats = Object.entries(categories || {}).filter(([, c]) => c && !c.hidden);
+    const catId = (id) => safeId('k-cat-', id);
+    cats.forEach(([id, c], n) => { const kid = catId(id); if (!have.has(kid)) create.push(makeItem({ id: kid, title: c.name || id, type: 'area', order: n, meta: { status: 'active', tags: ['brain'] } })); });
+    const tl = Object.entries(topics || {}).filter(([, t]) => t && !t.hidden && t.title);
+    const tid = (id) => safeId('k-topic-', id); const exists = new Set([...have, ...create.map((i) => i.id), ...tl.map(([id]) => tid(id))]);
+    const known = new Set(cats.map(([id]) => catId(id)));
+    tl.forEach(([id, t], n) => {
+      const kid = tid(id); if (have.has(kid)) return;
+      const status = t.status === 'learned' ? 'done' : t.status === 'learning' ? 'active' : t.status === 'suggested' ? 'idea' : 'paused';
+      const rels = (t.prereqs || []).map((p) => ({ to: tid(p), label: 'prerequisite for' })).filter((r) => exists.has(r.to)).map((r) => ({ to: kid, label: r.label, from: r.to }));
+      create.push(Object.assign(makeItem({ id: kid, title: t.title, type: 'topic', parent: known.has(catId(t.cat)) ? catId(t.cat) : null, order: n, notes: t.why || '', topicRef: id, meta: { status, progress: t.status === 'learned' ? 100 : 0, tags: ['brain'] } }), { _pre: rels }));
+    });
+    // move each prerequisite link onto the prerequisite item (direction: prerequisite → this topic)
+    const byNew = new Map(create.map((i) => [i.id, i]));
+    for (const it of create) { for (const r of it._pre || []) { const src = byNew.get(r.from) || null; if (src && !src.rels.some((x) => x.to === it.id)) src.rels.push({ to: it.id, label: 'prerequisite for' }); } delete it._pre; }
+    return create;
+  }
+
   /* ---------- links ---------- */
   const urlsIn = (text) => [...new Set((String(text || '').match(/https?:\/\/[^\s<>"')]+/g) || []).map((u) => u.replace(/[.,;:!?]+$/, '')))];
   /** Classify a URL for previews. `embed` is an iframe URL for providers that allow it. */
@@ -268,5 +323,5 @@
     return L.join('\n');
   }
 
-  return { TYPES, STATUSES, ID_RE, COLLECTION, REVIEW_DAYS, CSV_COLS, newId, makeItem, normalize, byId, childrenOf, pathOf, descendantIds, canMove, moveItem, deletionPatches, addRelation, removeRelation, incoming, relationCount, tokens, search, related, urlsIn, linkKind, isUrl, isDue, health, toBackup, parseBackup, mergeImport, toCSV, toMarkdown, flat, slug };
+  return { suggestLinks, insights, fromTopics, TYPES, STATUSES, ID_RE, COLLECTION, REVIEW_DAYS, CSV_COLS, newId, makeItem, normalize, byId, childrenOf, pathOf, descendantIds, canMove, moveItem, deletionPatches, addRelation, removeRelation, incoming, relationCount, tokens, search, related, urlsIn, linkKind, isUrl, isDue, health, toBackup, parseBackup, mergeImport, toCSV, toMarkdown, flat, slug };
 });

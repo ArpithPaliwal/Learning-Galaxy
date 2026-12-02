@@ -94,10 +94,10 @@ if (!(html.indexOf('rel="manifest"') > 0 && html.indexOf('rel="manifest"') < htm
     && html.includes("'atlas'].includes(S.tab)");
   if (!wired) fail('Atlas: the knowledge collection, #v-atlas/#knHost, both lg-knowledge scripts (core first), the Atlas tab, sw.js precache and build.mjs must all be wired');
   else ok('Atlas (knowledge system) is wired'); }
-// The Notion connector is server-side only: no Notion credential or API host may appear in client code or the repo config.
+// The Notion connector is server-side only (GitHub Actions): no Notion credential or API host may appear in client code or the repo config.
 { const client = ['app/lg-knowledge.js', 'app/lg-knowledge-core.js', 'app/index.html', 'app/config.js', 'app/lg-app.js', 'app/lg-runtime.js'].map((f) => readFileSync(f, 'utf8')).join('\n');
   const leaks = /secret_[A-Za-z0-9]{20,}|ntn_[A-Za-z0-9]{20,}|api\.notion\.com|NOTION_TOKEN/.test(client);
-  if (leaks) fail('Notion token/host found in client code: Notion writes must go through netlify/functions/notion-mirror.ts'); else ok('no Notion credentials or API calls in client code'); }
+  if (leaks) fail('Notion token/host found in client code: Notion writes happen only in scripts/notion-mirror.mjs (GitHub Actions secrets)'); else ok('no Notion credentials or API calls in client code'); }
 
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall checks passed');

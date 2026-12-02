@@ -66,6 +66,7 @@
     if (e.kind === 'patch') patch(COLLECTION, e.id, e.prev);
     else if (e.kind === 'batch') e.steps.forEach((s) => patch(COLLECTION, s.id, s.prev));
     else if (e.kind === 'create') del(COLLECTION, e.id);
+    else if (e.kind === 'creates') e.ids.forEach((id) => del(COLLECTION, id));
     else if (e.kind === 'delete') { put(COLLECTION, e.id, e.data); e.fix.forEach((s) => patch(COLLECTION, s.id, s.prev)); }
     toast('Undone');
   }
@@ -191,8 +192,8 @@
   function shell() {
     if (A.built) return; const host = $('#knHost'); if (!host) return; css(); A.built = true;
     host.innerHTML = `<div class="kn">
- <div class="kn-top"><h2>Atlas</h2><input class="kn-q" id="knQ" type="search" placeholder="Search notes — and discover new things…" autocomplete="off">
-  <button class="b" id="knCap" title="Quick capture to Inbox">⚡ Capture</button><button class="b" id="knUndo" title="Undo (Ctrl+Z)" disabled>↶</button><button class="b pri" id="knNew">＋ New</button><button class="b" id="knMenu" title="Export, backup, Notion mirror">⋯</button>
+ <div class="kn-top"><h2>Atlas</h2><button class="b sm" id="knNb" title="Notion mirror status">Notion …</button><input class="kn-q" id="knQ" type="search" placeholder="Search notes — and discover new things…" autocomplete="off">
+  <button class="b" id="knRv" title="Review what is due">🔁 Review</button><button class="b" id="knIn" title="Orphans, hubs, suggestions">📊 Insights</button><button class="b" id="knCap" title="Quick capture to Inbox">⚡ Capture</button><button class="b" id="knUndo" title="Undo (Ctrl+Z)" disabled>↶</button><button class="b pri" id="knNew">＋ New</button><button class="b" id="knMenu" title="Export, backup, Notion mirror">⋯</button>
   <div class="kn-so" id="knSo"><div class="kn-ph"><b>Search</b><span id="knSq" style="color:var(--fg-3);font-size:12px"></span><button class="b sm" id="knSx">✕</button></div><div id="knSl"></div><div id="knSr"></div><div id="knSw"></div><div id="knSe"></div></div></div>
  <div class="kn-sub" id="knSub"><button class="b on" data-p="tree">🌳 Tree</button><button class="b" data-p="explore">🕸 Explore</button><button class="b" data-p="item">📝 Item</button></div>
  <div class="kn-main">
@@ -215,7 +216,7 @@
     const p = $('#knTree'); const anyC = Object.values(A.collapsed).some(Boolean);
     const node = (x) => { const k = kids(x.id), open = !A.collapsed[x.id];
       return `<div><div class="kn-tn ${A.sel === x.id ? 'sel' : ''}" data-id="${esc(x.id)}" draggable="true"><span class="kn-tg" data-tg="${esc(x.id)}">${k.length ? (open ? '▾' : '▸') : '·'}</span><span class="kn-dot" style="background:${COL[x.type]}"></span><span class="kn-tt">${esc(x.title)}</span>${x.meta.pinned ? '<span style="color:var(--warn)">★</span>' : ''}${Core.relationCount(A.items, x.id) ? `<span class="kn-xl" title="cross-links">⇄ ${Core.relationCount(A.items, x.id)}</span>` : ''}</div>${k.length && open ? `<div class="kn-kids">${k.map(node).join('')}</div>` : ''}</div>`; };
-    p.innerHTML = `<div class="kn-ph"><b>Hierarchy</b><button class="b sm" id="knExp">${anyC ? 'Expand all' : 'Collapse all'}</button></div><div class="kn-sec">${kids(null).map(node).join('') || '<div class="kn-empty">No items yet. Press ＋ New or ⚡ Capture.</div>'}<div class="kn-root" id="knRoot">⤴ Drag an item here to move it to top level</div></div>`;
+    p.innerHTML = `<div class="kn-ph"><b>Hierarchy</b><button class="b sm" id="knExp">${anyC ? 'Expand all' : 'Collapse all'}</button></div><div class="kn-sec">${kids(null).map(node).join('') || '<div class="kn-empty">No items yet.<br>Press ＋ New or ⚡ Capture,<br>or start from what you already track:<br><br><button class="b pri" id="knBrain">🧠 Start from my Brain</button></div>'}<div class="kn-root" id="knRoot">⤴ Drag an item here to move it to top level</div></div>`;
     let drag = null;
     $$('.kn-tn', p).forEach((e) => {
       e.onclick = (ev) => { const tg = ev.target.closest('[data-tg]'); if (tg && kids(tg.dataset.tg).length) { A.collapsed[tg.dataset.tg] = !A.collapsed[tg.dataset.tg]; LS.set('knCollapsed', A.collapsed); drawTree(); return; } select(e.dataset.id, true); };
@@ -225,6 +226,7 @@
       e.ondrop = (ev) => { ev.preventDefault(); e.classList.remove('dz'); moveTo(drag, e.dataset.id); };
     });
     const rd = $('#knRoot', p); rd.ondragover = (ev) => { if (drag) { ev.preventDefault(); rd.classList.add('dz'); } }; rd.ondragleave = () => rd.classList.remove('dz'); rd.ondrop = (ev) => { ev.preventDefault(); moveTo(drag, null); };
+    const bb = $('#knBrain', p); if (bb) bb.onclick = startFromBrain;
     $('#knExp', p).onclick = () => { if (anyC) A.collapsed = {}; else A.items.forEach((x) => { if (kids(x.id).length) A.collapsed[x.id] = true; }); LS.set('knCollapsed', A.collapsed); drawTree(); };
   }
   function moveTo(id, parent) {
@@ -266,6 +268,7 @@
  <div style="color:var(--fg-3);font-size:12px;margin:8px 0 4px">Others → this item</div><div>${inc.map((r) => `<span class="kn-chip in" data-go="${esc(r.from)}">${esc(get(r.from).title)} <span class="rl">${esc(r.label)}</span> → this</span>`).join('') || '<span style="color:var(--fg-3)">none</span>'}</div>
  <div class="kn-row" style="margin-top:8px"><select id="knRt">${Core.flat(A.items).filter((o) => o.id !== x.id).map((o) => `<option value="${esc(o.id)}">${esc(o.title)}</option>`).join('')}</select><input id="knRl" list="knDl" placeholder="label e.g. see also"><datalist id="knDl">${labels.map((l) => `<option value="${esc(l)}">`).join('')}</datalist></div>
  <div class="kn-row"><label style="flex:1;font-size:12px;color:var(--fg-3)"><input type="checkbox" id="knRm"> also link back (mutual)</label><button class="b pri" id="knRa">Add relationship</button></div></div>
+${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div class="kn-sec"><h3>Suggested links</h3>${sg.map((g) => `<div class="kn-row"><div style="flex:1;min-width:0"><a data-go="${esc(g.id)}" style="cursor:pointer">${esc(get(g.id).title)}</a><div style="font-size:12px;color:var(--fg-3)">${esc(g.why)}</div></div><button class="b sm" data-sg="${esc(g.id)}">＋ see also</button></div>`).join('')}</div>` : ''; })()}
 <div class="kn-sec"><h3>Children (${kids(x.id).length})</h3>${kids(x.id).map((k) => `<span class="kn-chip" data-go="${esc(k.id)}"><span class="kn-dot" style="background:${COL[k.type]}"></span>${esc(k.title)}</span>`).join('') || '<span style="color:var(--fg-3)">none</span>'}</div>`;
     const live = (sel, fn) => $(sel).addEventListener('input', (e) => { fn(e.target.value); });
     live('#knT', (v) => { edit(x.id, { title: v.slice(0, 300) || 'Untitled' }, { burst: true }); drawTree(); relabel(); });
@@ -289,6 +292,7 @@
     $('#knRa').onclick = () => { try { const pp = Core.addRelation(A.items, x.id, $('#knRt').value, $('#knRl').value, { mutual: $('#knRm').checked }); if (!pp.length) return toast('Already linked'); editMany(pp, 'link'); drawAll(); } catch (e) { toast(e.message); } };
     $$('[data-go]', p).forEach((e) => e.onclick = () => select(e.dataset.go, true));
     $('#knChild').onclick = () => addItem(x.id);
+    $$('[data-sg]', p).forEach((b) => b.onclick = () => { try { editMany(Core.addRelation(A.items, x.id, b.dataset.sg, 'see also'), 'link'); drawAll(); toast('Linked — rename the label below if you like'); } catch (e) { toast(e.message); } });
     $('#knDel').onclick = () => { const n = kids(x.id).length; if (!confirm(`Delete "${x.title}"?${n ? `\n${n} child item(s) will move up one level.` : ''}\nCross-links to it are removed. You can Undo.`)) return; remove(x.id); drawAll(); toast('Deleted — ↶ to undo'); };
     if (topic) { $('#knTo').onclick = () => window.LGBrain && window.LGBrain.open && window.LGBrain.open(x.topicRef); $('#knTu').onclick = () => { edit(x.id, { topicRef: null }); drawItem(true); }; }
     else if ($('#knTl')) $('#knTl').onclick = () => { const v = $('#knTs').value; if (v) { edit(x.id, { topicRef: v }); drawItem(true); } };
@@ -466,19 +470,12 @@
     drawAll(); toast('Captured to Inbox'); }
   function download(name, mime, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; document.body.append(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 500); }
   const stamp = () => new Date().toISOString().slice(0, 10);
-  async function notionCall(mode, out) { out.textContent = mode === 'dry' ? 'Checking…' : 'Mirroring to Notion…';
-    try { const LG = window.LG; const tot = { create: 0, update: 0, archive: 0 }; let j = {}, r, rounds = 0;
-      do { const tok = await LG.Sync.token(); r = await fetch('/api/notion-mirror', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify({ mode }) });
-        j = await r.json().catch(() => ({})); if (!r.ok) { out.textContent = (j.error || 'HTTP ' + r.status) + (r.status === 404 ? ' — the connector only exists on the deployed site' : ''); return; }
-        for (const k of Object.keys(tot)) tot[k] += (j.counts || {})[k] || 0; rounds++; if (mode === 'sync' && j.remaining) out.textContent = `Mirroring to Notion… ${tot.create + tot.update + tot.archive} written, ${j.remaining} to go`;
-      } while (mode === 'sync' && j.remaining > 0 && rounds < 60);
-      const c = mode === 'dry' ? (j.counts || {}) : tot; out.innerHTML = `${mode === 'dry' ? 'Preview' : 'Done'}: ${c.create || 0} ${mode === 'dry' ? 'to create' : 'created'} · ${c.update || 0} ${mode === 'dry' ? 'to update' : 'updated'} · ${c.archive || 0} ${mode === 'dry' ? 'to archive' : 'archived'}${mode === 'dry' ? ` · ${(j.counts || {}).unchanged || 0} unchanged` : ''}${j.remaining ? ` · <b>${j.remaining} still to do — press again</b>` : ''}${j.url ? ` · <a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">open in Notion ↗</a>` : ''}`;
-    } catch (e) { out.textContent = e.code === 'signed_out' ? 'Sign in to cloud sync first (⚡ App → Cloud sync).' : 'Could not reach the connector: ' + e.message; } }
   function menu() { K.openModal(`<h3>Atlas — export, backup, Notion</h3><div class="kn" style="gap:8px">
    <button class="b" id="knJ">⬇ Full JSON backup (everything in Atlas)</button><button class="b" id="knC">⬇ CSV — Notion-ready (IDs, parents, relations)</button><button class="b" id="knM">⬇ Markdown outline</button>
    <div style="display:flex;gap:6px"><button class="b" id="knI" style="flex:1">⬆ Import a JSON backup…</button><input type="file" id="knIf" accept=".json,application/json" style="display:none"></div>
-   <hr style="border:0;border-top:1px solid var(--line);width:100%"><b>Notion mirror</b><div style="font-size:12px;color:var(--fg-3)">One-way: Galaxy → Notion, into a separate “Galaxy Atlas (mirror)” section. Notion is never an editing source; nothing in your existing Book is changed.</div>
-   <div style="display:flex;gap:6px"><button class="b" id="knNd">Preview changes</button><button class="b pri" id="knNs">Mirror now</button></div><div id="knNo" style="font-size:12.5px;color:var(--fg-2)"></div>
+   <hr style="border:0;border-top:1px solid var(--line);width:100%"><b>Notion mirror</b><div style="font-size:12px;color:var(--fg-3)">One-way: Galaxy → Notion, into the “Galaxy Atlas (mirror)” section of your Book. It updates by itself every 15 minutes and shortly after you edit. Notion is never an editing source and nothing else in your Book is changed.</div>
+   <div id="knNo" style="font-size:12.5px;color:var(--fg-2)">${nbText()}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="b pri" id="knNs">Mirror now</button><a href="https://github.com/${esc((window.LG && window.LG.GH && window.LG.GH.repo()) || 'ArpithPaliwal/Learning-Galaxy')}/actions/workflows/notion-mirror.yml" target="_blank" rel="noopener noreferrer"><button class="b">Runs on GitHub ↗</button></a></div>
+   <hr style="border:0;border-top:1px solid var(--line);width:100%"><button class="b" id="knBr">🧠 Start from my Brain (links, never edits, your topics)</button>
    <div style="display:flex;justify-content:flex-end"><button class="b" id="knMx">Close</button></div></div>`, () => {
     $('#knJ').onclick = () => download(`learning-galaxy-atlas-${stamp()}.json`, 'application/json', Core.toBackup(A.items.map((i) => ({ ...dataOf(i), id: i.id, updated: i.updated }))));
     $('#knC').onclick = () => download(`learning-galaxy-atlas-${stamp()}.csv`, 'text/csv;charset=utf-8', Core.toCSV(A.items)); $('#knM').onclick = () => download(`learning-galaxy-atlas-${stamp()}.md`, 'text/markdown;charset=utf-8', Core.toMarkdown(A.items));
@@ -486,7 +483,40 @@
     $('#knIf').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const { items, errors } = Core.parseBackup(await f.text()); if (errors.length && !items.length) return toast('Not a valid backup: ' + errors[0]);
       const plan = Core.mergeImport(A.items, items); const msg = `Import ${plan.create.length} new, update ${plan.update.length} (their older local versions are kept as "(previous)" copies), skip ${plan.skipped.length}${errors.length ? `, ${errors.length} unreadable` : ''}. Nothing is deleted.`;
       if (!confirm(msg)) return; plan.create.forEach((i) => { put(COLLECTION, i.id, dataOf(i)); }); plan.keep.forEach((i) => put(COLLECTION, i.id, dataOf(i))); plan.update.forEach((i) => put(COLLECTION, i.id, dataOf(i))); K.closeModal(); toast('Imported'); };
-    $('#knNd').onclick = () => notionCall('dry', $('#knNo')); $('#knNs').onclick = () => notionCall('sync', $('#knNo')); $('#knMx').onclick = () => K.closeModal(); }); }
+    $('#knNs').onclick = () => mirrorNow($('#knNo')); $('#knBr').onclick = () => { K.closeModal(); startFromBrain(); }; $('#knMx').onclick = () => K.closeModal(); }); }
+  /* ----- Notion mirror status + triggers (the mirror itself runs in GitHub Actions; the app only shows status and can ask for a run) ----- */
+  const ago = (iso) => { const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+  const nstat = () => C('meta').get('notionSync');
+  function nbText() { const st = nstat(); if (!st) return 'No mirror run recorded yet. The first one happens within 15 minutes (or press Mirror now).'; if (!st.ok) return `Last run failed ${ago(st.at)}: ${esc(st.error || 'unknown error')}`; const c = st.counts || {}; return `Last run ${ago(st.at)}: ${st.items} item(s) · ${c.create || 0} created · ${c.update || 0} updated · ${c.archive || 0} archived${st.url ? ` · <a href="${esc(st.url)}" target="_blank" rel="noopener noreferrer">open in Notion ↗</a>` : ''}`; }
+  function nbBadge() { const b = $('#knNb'); if (!b) return; const st = nstat(); const lastEdit = A.items.reduce((m, i) => Math.max(m, dt(i.updated)), 0);
+    b.textContent = !st ? 'Notion · waiting' : !st.ok ? 'Notion ⚠ failed' : lastEdit > Date.parse(st.at) + 1000 ? 'Notion · syncing…' : 'Notion ✓ ' + ago(st.at); b.style.color = st && !st.ok ? 'var(--crit)' : ''; }
+  async function mirrorNow(out) { out.textContent = 'Asking GitHub to run the mirror…'; try { const ok = await window.LG.GH.runWorkflow('notion-mirror.yml', { mode: 'sync' }); out.innerHTML = ok ? 'Started. It takes about a minute; the status above and the badge update by themselves.' : 'Add a GitHub token in ⚡ App → Builder to start it from here. (It still runs by itself every 15 minutes.)'; } catch (e) { out.textContent = 'Could not start it: ' + e.message; } }
+  let mirrorTimer;
+  function autoMirror() { // shortly after edits settle, ask for a run once per distinct edit (the 15-minute schedule is the safety net)
+    const lastEdit = A.items.reduce((m, i) => Math.max(m, dt(i.updated)), 0); const st = nstat(); if (!lastEdit || (st && lastEdit <= Date.parse(st.at) + 1000)) return;
+    if (LS.get('knDispatched', 0) >= lastEdit || !(window.LG && window.LG.GH && window.LG.GH.hasToken())) return;
+    clearTimeout(mirrorTimer); mirrorTimer = setTimeout(async () => { try { LS.set('knDispatched', lastEdit); await window.LG.GH.runWorkflow('notion-mirror.yml', { mode: 'sync' }); } catch (e) { /* the schedule will catch up */ } }, 45000); }
+
+  /* ----- review mode, insights, start from Brain ----- */
+  function reviewModal() { const due = A.items.filter(isDue).sort((a, b) => (a.meta.reviewed || 0) - (b.meta.reviewed || 0)); let i = 0;
+    const draw = () => { const x = due[i]; if (!x) { $('#knRvB').innerHTML = `<div class="kn-empty">🎉 Nothing left to review.</div><div style="text-align:center"><button class="b" id="knRvX">Close</button></div>`; $('#knRvX').onclick = () => K.closeModal(); return; }
+      $('#knRvB').innerHTML = `<div style="font-size:12px;color:var(--fg-3)">${i + 1} of ${due.length} · ${esc(Core.pathOf(A.items, x.id).slice(0, -1).map((a) => a.title).join(' › ') || 'top level')}</div><h3 style="margin:4px 0">${esc(x.title)}</h3><div style="max-height:34vh;overflow:auto;white-space:pre-wrap;color:var(--fg-2)">${esc(x.notes) || '<span style="color:var(--fg-3)">(no notes yet)</span>'}</div>${x.links[0] ? pvCard(x.links[0].url, x.links[0].label, true) : ''}<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><button class="b pri" id="knRvOk">✓ Reviewed</button><button class="b" id="knRvSn">Snooze 3 days</button><button class="b" id="knRvOp">Open</button><button class="b" id="knRvSk">Skip</button></div>`;
+      $('#knRvOk').onclick = () => { edit(x.id, { meta: { ...get(x.id).meta, reviewed: Date.now() } }); i++; draw(); }; $('#knRvSn').onclick = () => { edit(x.id, { meta: { ...get(x.id).meta, reviewed: Date.now() - (Core.REVIEW_DAYS - 3) * 864e5 } }); i++; draw(); };
+      $('#knRvSk').onclick = () => { i++; draw(); }; $('#knRvOp').onclick = () => { K.closeModal(); select(x.id, true); }; };
+    K.openModal(`<h3>🔁 Review (${due.length} due)</h3><div id="knRvB" class="kn"></div>`, draw); }
+  function insightsModal() { const r = Core.insights(A.items); const row = (id, extra) => `<div class="kn-sr" data-oid="${esc(id)}"><span class="kn-dot" style="background:${COL[get(id).type]}"></span> ${esc(get(id).title)}${extra ? `<small>${esc(extra)}</small>` : ''}</div>`;
+    const sg = A.items.flatMap((x) => Core.suggestLinks(A.items, x.id, { limit: 2 }).map((g) => ({ from: x.id, ...g }))).slice(0, 6);
+    K.openModal(`<h3>📊 Insights</h3><div class="kn" style="gap:10px"><div style="color:var(--fg-2)">${r.total} items · ${r.links} cross-links · ${r.due.length} due for review · ${r.inbox} in the Inbox</div>
+      ${r.hubs.length ? `<div><b>Hubs</b> (most connected)${r.hubs.map((h) => row(h.id, h.n + ' connections')).join('')}</div>` : ''}
+      ${r.orphans.length ? `<div><b>Orphans</b> — not linked to anything, no children${r.orphans.slice(0, 8).map((id) => row(id)).join('')}${r.orphans.length > 8 ? `<small>+${r.orphans.length - 8} more</small>` : ''}</div>` : '<div>✓ No orphans.</div>'}
+      ${sg.length ? `<div><b>Possible links</b>${sg.map((g) => `<div class="kn-sr" data-oid="${esc(g.from)}">${esc(get(g.from).title)} ↔ ${esc(get(g.id).title)}<small>${esc(g.why)}</small></div>`).join('')}</div>` : ''}
+      <div style="display:flex;justify-content:flex-end"><button class="b" id="knIx">Close</button></div></div>`, () => { $$('[data-oid]', $('#mcard')).forEach((e) => e.onclick = () => { K.closeModal(); select(e.dataset.oid, true); }); $('#knIx').onclick = () => K.closeModal(); }); }
+  function startFromBrain() { const topics = {}, cats = {}; for (const [id, t] of C('topics')) topics[id] = t; for (const [id, c] of C('categories')) cats[id] = c;
+    const plan = Core.fromTopics(topics, cats, A.items); const na = plan.filter((i) => i.type === 'area').length, nt = plan.length - na;
+    if (!plan.length) return toast(Object.keys(topics).length ? 'Everything from your Brain is already in the Atlas' : 'No topics in your Brain yet');
+    if (!confirm(`Add ${nt} topic item(s) in ${na} area(s) to the Atlas?\n\nEach item only POINTS at its Brain topic (status shown read-only). Your topics, notes and progress are not changed, and Undo removes the new items.`)) return;
+    const ids = []; plan.forEach((it) => { put(COLLECTION, it.id, dataOf(it)); A.items.push(it); A.map.set(it.id, it); ids.push(it.id); }); record({ kind: 'creates', ids, at: Date.now() }); drawAll(); toast(`Added ${plan.length} items from your Brain`); }
+
   function captureModal() { K.openModal(`<h3>⚡ Quick capture → Inbox</h3><div class="kn" style="gap:8px"><textarea id="knCt" placeholder="Paste a link (YouTube, Instagram, article…) or jot a thought. Ctrl+Enter saves."></textarea><div style="display:flex;gap:6px;justify-content:flex-end"><button class="b" id="knCx">Cancel</button><button class="b pri" id="knCg">Save to Inbox</button></div><small style="color:var(--fg-3)">Lands under “Inbox” so you can triage it into the tree later.</small></div>`, () => {
     $('#knCx').onclick = () => K.closeModal(); const go = () => { capture($('#knCt').value); K.closeModal(); }; $('#knCg').onclick = go; $('#knCt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) go(); }); }); }
 
@@ -499,6 +529,7 @@
   function syncUi() { $('#knSpd').value = ui.speed; $('#knSpdV').textContent = Number(ui.speed).toFixed(1) + '×'; $('#knFx').textContent = '✨ FX: ' + (ui.fx ? 'on' : 'off'); $('#knAuto').textContent = 'Auto-rotate: ' + (ui.auto ? 'on' : 'off'); }
   function wire() {
     $('#knQ').addEventListener('input', onQuery); $('#knQ').addEventListener('focus', () => { if ($('#knQ').value.trim()) $('#knSo').classList.add('show'); });
+    $('#knRv').onclick = reviewModal; $('#knIn').onclick = insightsModal; $('#knNb').onclick = menu;
     $('#knSx').onclick = closeSearch; $('#knNew').onclick = () => addItem(null); $('#knCap').onclick = captureModal; $('#knMenu').onclick = menu; $('#knUndo').onclick = undo;
     $$('#knSeg button').forEach((b) => b.onclick = () => setView(b.dataset.v)); $$('#knSub button').forEach((b) => b.onclick = () => pane(b.dataset.p));
     $('#knFocus').onclick = (e) => { A.focus = !A.focus; e.target.textContent = 'Focus: ' + (A.focus ? 'selected + neighbours' : 'all'); G.moved = false; drawView(); };
@@ -507,7 +538,7 @@
     $('#knAuto').onclick = () => { ui.auto = !ui.auto; syncUi(); saveUi(); }; $('#knSpd').oninput = (e) => { ui.speed = +e.target.value; if (ui.speed > 0) ui.auto = true; syncUi(); saveUi(); };
     $('#knDir').onclick = () => { ui.dir *= -1; saveUi(); }; $('#knFx').onclick = () => { ui.fx = !ui.fx; syncUi(); saveUi(); };
     wirePanZoom(); wire3(); syncUi();
-    addEventListener('keydown', (e) => { if (S.tab !== 'atlas') return; if (e.key === 'Escape') closeSearch(); if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { e.preventDefault(); undo(); } });
+    addEventListener('keydown', (e) => { if (S.tab !== 'atlas') return; if (e.key === 'Escape') closeSearch(); const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || ''); if (!typing && !e.ctrlKey && !e.metaKey && e.key === '/') { e.preventDefault(); $('#knQ').focus(); } if (!typing && !e.ctrlKey && !e.metaKey && e.key === 'n' && $('#modal') && $('#modal').hidden) { e.preventDefault(); addItem(null); } if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { e.preventDefault(); undo(); } });
     addEventListener('resize', () => { if (S.tab === 'atlas' && A.view === '2d') setTimeout(fit, 80); });
   }
 
@@ -521,7 +552,7 @@
     else if (sig !== A.sig) { A.sig = sig; if (A.view === '2d') drawGraph(true); else { build3d(); start3(); } }
     else if (A.view === '2d') { relabel(); relabelEdges(); }
     else if (!T.raf) start3();
-    updUndo(); });
+    updUndo(); nbBadge(); autoMirror(); const rv = $('#knRv'); if (rv) rv.textContent = '🔁 Review' + (A.items.filter(isDue).length ? ' (' + A.items.filter(isDue).length + ')' : ''); });
   A.api = { refresh, create, edit, editMany, remove, undo, capture, select, setView, get, Core };
   render();
 })();

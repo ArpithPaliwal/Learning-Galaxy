@@ -231,3 +231,45 @@ test('offline edits queue and upload later; edits from both devices converge (la
   await pc.store.db.doc(`knowledge/${created.id}`).delete(); await pc.Sync.run(); await phone.Sync.run();
   assert.equal((await listKnowledge(phone)).length, 5);
 });
+
+/* ---- suggestions, insights, starting from the Brain ---- */
+test('suggested links: mentions in notes (either way) and shared tags; never existing links, parent or children', () => {
+  const w = world();
+  const items = w.items.map((i) => (i.id === w.rag.id ? { ...i, notes: 'RAG needs good Embeddings and chunking' } : i));
+  const s = K.suggestLinks(items, w.rag.id);
+  assert.deepEqual(s.map((x) => x.id), [w.emb.id]); assert.match(s[0].why, /mention/);
+  assert.ok(K.suggestLinks(items, w.emb.id).some((x) => x.id === w.rag.id && /mentions this/.test(x.why)), 'reverse direction');
+  const linked = apply(items, K.addRelation(items, w.rag.id, w.emb.id, 'depends on'));
+  assert.deepEqual(K.suggestLinks(linked, w.rag.id), [], 'already linked');
+  assert.ok(!K.suggestLinks(items, w.tr.id).some((x) => x.id === w.sa.id || x.id === w.area.id), 'children/parent are not suggested');
+  const tagged = items.map((i) => (i.id === w.emb.id || i.id === w.tr.id ? { ...i, meta: { ...i.meta, tags: ['llm', 'nlp'] } } : i));
+  assert.ok(K.suggestLinks(tagged, w.tr.id).some((x) => x.id === w.emb.id && /tags/.test(x.why)));
+});
+
+test('insights: orphans, hubs, due-for-review and inbox size', () => {
+  const w = world(); const lone = mk('Lonely note', { type: 'note' }); const inbox = mk('Inbox', { meta: { inbox: true } }); const cap = mk('Captured', { parent: inbox.id });
+  let items = [...w.items, lone, inbox, cap];
+  items = apply(items, K.addRelation(items, w.sa.id, w.emb.id, 'a')); items = apply(items, K.addRelation(items, w.rag.id, w.emb.id, 'b'));
+  const r = K.insights(items, 1000 + 8 * 864e5);
+  assert.ok(r.orphans.includes(lone.id) && !r.orphans.includes(w.tr.id) && !r.orphans.includes(inbox.id));
+  assert.equal(r.hubs[0].id, w.area.id); assert.equal(r.inbox, 1); assert.equal(r.total, items.length);
+  assert.ok(r.due.includes(w.tr.id) && !r.due.includes(inbox.id), 'never-reviewed items become due after 7 days; the Inbox never does');
+  assert.equal(K.insights(items, 1000).due.length, 0, 'nothing is due the moment it is created');
+});
+
+test('starting from the Brain is opt-in, idempotent and read-only: items point at topics (topicRef), prerequisites become links', () => {
+  const cats = { 'deep-learning': { name: 'Deep learning' }, 'llm-apps': { name: 'LLM apps' } };
+  const topics = { 'neural-nets-a1': { title: 'Neural networks', cat: 'deep-learning', status: 'learned', why: 'basics' }, 'transformers-b2': { title: 'Transformers', cat: 'deep-learning', status: 'learning', prereqs: ['neural-nets-a1'] }, 'rag-c3': { title: 'RAG', cat: 'nope', status: 'todo', prereqs: ['missing-id'] }, 'hid': { title: 'Hidden', hidden: true } };
+  const frozen = JSON.stringify(topics);
+  const plan = K.fromTopics(topics, cats, []);
+  assert.equal(JSON.stringify(topics), frozen, 'topics are never modified');
+  const by = Object.fromEntries(plan.map((i) => [i.id, i]));
+  assert.equal(plan.filter((i) => i.type === 'area').length, 2); assert.equal(plan.filter((i) => i.type === 'topic').length, 3);
+  assert.equal(by['k-topic-transformers-b2'].topicRef, 'transformers-b2'); assert.equal(by['k-topic-transformers-b2'].parent, 'k-cat-deep-learning');
+  assert.equal(by['k-topic-rag-c3'].parent, null, 'unknown category → top level');
+  assert.equal(by['k-topic-neural-nets-a1'].meta.status, 'done'); assert.equal(by['k-topic-neural-nets-a1'].meta.progress, 100);
+  assert.deepEqual(by['k-topic-neural-nets-a1'].rels, [{ to: 'k-topic-transformers-b2', label: 'prerequisite for' }]);
+  assert.equal(by['k-topic-rag-c3'].rels.length, 0, 'dangling prerequisites are dropped');
+  assert.ok(plan.every((i) => K.ID_RE.test(i.id)) && K.health(plan).length === 0);
+  assert.deepEqual(K.fromTopics(topics, cats, plan), [], 'running it again creates nothing');
+});

@@ -8,7 +8,7 @@
 //    (Galaxy ID, Parent ID, Path, "Relations (label>ID)") so the tree can be rebuilt from a CSV/Markdown export alone.
 //  - Items deleted in Galaxy are flagged "Archived in Galaxy" in Notion, never deleted.
 import { createHash } from 'node:crypto';
-import core from '../../../app/lg-knowledge-core.js';
+import core from '../../app/lg-knowledge-core.js';
 
 export const SECTION_TITLE = 'Galaxy Atlas (mirror)';
 export const DB_TITLE = 'Galaxy Atlas items';

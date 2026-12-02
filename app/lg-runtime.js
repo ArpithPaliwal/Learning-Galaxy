@@ -449,6 +449,13 @@
       await api('/repos/' + repo() + '/actions/workflows/cloud-job.yml/dispatches', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref: CONF.branch, inputs: { kind: kind || 'daily' } }) });
       return true;
     }
+    // Run another repo workflow (e.g. the Notion mirror). Needs the same GitHub token as runJob; without one we just open the Actions page.
+    async function runWorkflow(file, inputs) {
+      if (!/^[A-Za-z0-9._-]+\.yml$/.test(file)) throw err('bad_workflow', 'Unknown workflow');
+      if (!tok()) { window.open('https://github.com/' + repo() + '/actions/workflows/' + file, '_blank', 'noopener'); return false; }
+      await api('/repos/' + repo() + '/actions/workflows/' + file + '/dispatches', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref: CONF.branch, inputs: inputs || {} }) });
+      return true;
+    }
     // Courses are always written by Claude Code (GitHub Actions), never by an AI key in the app.
     // With a GitHub token the app opens the request itself; without one it hands back a prefilled issue link.
     // The issue text only triggers the job: Claude reads the course request from the synced database, not from the issue.
@@ -460,7 +467,7 @@
       const j = await api('/repos/' + repo() + '/issues', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, body }) });
       return { url: j.html_url, number: j.number };
     }
-    return { repo, hasToken: () => !!tok(), setToken: (t) => cfg.set('gh.token', String(t || '').trim() || null), requestFeature, requestCourse, builds, runJob };
+    return { repo, hasToken: () => !!tok(), setToken: (t) => cfg.set('gh.token', String(t || '').trim() || null), requestFeature, requestCourse, builds, runJob, runWorkflow };
   })();
 
   /* ---------- window.claude shim ---------- */

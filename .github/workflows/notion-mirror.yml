@@ -1,0 +1,42 @@
+# Keeps the Notion mirror of the Atlas up to date (ONE-WAY: Galaxy -> Notion; Notion is never read back).
+# Runs every 15 minutes, on demand from the app (Atlas > ⋯ > Mirror now) and from Actions > Run workflow.
+# Secrets (Settings > Secrets and variables > Actions): NOTION_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_KEY (LG_USER_ID only if several users).
+# The Notion token never reaches the app, the repo or the logs; the Book page must be shared with the Notion integration.
+name: Notion mirror
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: sync (write to Notion) or dry (preview only)
+        required: false
+        default: sync
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notion-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+      LG_USER_ID: ${{ secrets.LG_USER_ID }}
+      MODE: ${{ inputs.mode || 'sync' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Mirror the Atlas to Notion
+        run: |
+          if [ -z "$NOTION_TOKEN" ]; then echo "::notice::The Notion secret is not set yet; nothing to do."; exit 0; fi
+          node scripts/notion-mirror.mjs

@@ -21,22 +21,31 @@ Learning Galaxy is the **source of truth**. Notion is a **one-way, export-friend
   A child that arrives before its parent shows at top level until the parent syncs; nothing is rewritten.
 - Deleting an item moves its children up one level and removes cross-links to it (Undo restores all of it).
 
-## Notion mirror (server-side only)
-`netlify/functions/notion-mirror.ts` (+ `_lib/notion-mirror.mjs`), route `POST /api/notion-mirror {"mode":"dry"|"sync"}`.
+## Notion mirror (always on, one-way, server-side)
+Runs in **GitHub Actions** (`.github/workflows/notion-mirror.yml` → `scripts/notion-mirror.mjs`): every 15 minutes, shortly after you edit
+(the app asks for a run when a GitHub token is set in ⚡ App → Builder), from Atlas → ⋯ → *Mirror now*, and from Actions → Run workflow.
 - Writes only into a **new child page** of “Arpith's Learning Galaxy Book” named **“Galaxy Atlas (mirror)”** (database “Galaxy Atlas items”).
   The Book's own content is never edited. Rows are matched by `Galaxy ID`, so re-running updates instead of duplicating.
 - Each row has plain export-friendly columns — `Galaxy ID`, `Parent ID`, `Path`, `Relations (label>ID)`, `Notes`, `Links`, `Status`,
   `Progress`, `Tags`, `Pinned`, `Updated` — plus Notion relations `Parent` and `Related`, so the structure survives CSV/Markdown export
   (Notion: ••• → Export) and can be rebuilt from IDs.
 - Deleted in Galaxy ⇒ the row is flagged `Archived in Galaxy`, never deleted. Notion-side edits are overwritten, never read back.
-- Work is done in bounded batches; the app repeats the call until nothing remains. `dry` writes nothing.
-- Credentials are **Netlify environment variables only** (never in the repo or client): `NOTION_TOKEN` (or `NOTION_API_KEY`),
-  `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `GALAXY_OWNER_ID` (the only user allowed), optional `NOTION_BOOK_PAGE_ID`, `NOTION_SECTION_TITLE`.
-  The caller must send their Supabase session token; the function verifies it, checks it is the owner, and reads their `knowledge`
-  rows with *their* token (row-level security still applies). `scripts/check.mjs` fails if a Notion token/host appears in client code.
-- Setup: Notion → Settings → Connections → create an internal integration, share the Book page with it, put the secret in Netlify env.
+- Work is done in bounded batches and resumes until nothing remains; `MODE=dry` writes nothing. The outcome is recorded in the cloud doc
+  `meta/notionSync`, which the Atlas tab shows as a badge (“Notion ✓ 5 min ago”). Quiet runs (nothing changed) do not rewrite it.
+- Credentials: the Notion token is the repo **Actions secret `NOTION_TOKEN`** (with the existing `SUPABASE_URL` / `SUPABASE_SERVICE_KEY`).
+  It never reaches the app or the repo, and the script redacts tokens from errors. `scripts/check.mjs` fails if a Notion token/host
+  appears in client code. The Book page must stay shared with the Notion integration.
+- Rotate the token: `printf '%s' '<new>' | gh secret set NOTION_TOKEN -R ArpithPaliwal/Learning-Galaxy`.
+
+## Extras
+- **Start from my Brain** (opt-in; empty-state button and ⋯ menu): creates Atlas items for your categories/topics that *point at* the topics
+  (`topicRef`), turns prerequisites into “prerequisite for” links, is idempotent and fully undoable. Topics are never written.
+- **Review** (🔁): steps through items not reviewed in 7 days (Reviewed / Snooze 3 days / Open / Skip).
+- **Insights** (📊): hubs, orphans, items due, Inbox size and possible links; the editor also lists **Suggested links** (one click).
+- Atlas items appear in the ⌘ command bar (Ctrl+K). Shortcuts in Atlas: `/` search, `n` new item, Ctrl+Z undo.
 
 ## Tests
 `tests/knowledge.test.mjs` (creation, nesting, cycles, cross-links, search, editing, import/export, offline changes, two-device sync),
-`tests/notion-mirror.test.mjs` (idempotence, structure, Book untouched, archive, dry run, batching, endpoint auth, no token leakage).
+`tests/notion-mirror.test.mjs` (idempotence, structure, Book untouched, archive, dry run, batching) and `tests/notion-sync-runner.test.mjs`
+(the Actions runner: batching, status doc, redaction, dry mode, workflow wiring).
 Run `npm run check && npm test && npm run build`.
