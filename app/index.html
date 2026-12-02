@@ -20,6 +20,8 @@
 <script src="lg-brain.js" defer></script>
 <script src="lg-knowledge-core.js"></script>
 <script src="lg-knowledge.js" defer></script>
+<script src="lg-agent-core.js"></script>
+<script src="lg-agent.js" defer></script>
 <script src="lg-scenes.js" defer></script>
 <script src="lg-pets.js" defer></script>
 </head><body>
@@ -850,6 +852,7 @@ details.acc{border-radius:16px;border-color:rgb(var(--c-acc) / .14);background:r
         <button class="iconbtn" id="jAudit" title="Token audit" aria-label="Token audit">🧾</button>
         <button class="iconbtn" id="jStyle" title="Reply style: length and tone" aria-label="Reply style" style="font:700 13px var(--f-hud)">Aa</button>
         <button class="iconbtn" id="jDeep" title="Deep think: smarter, slower answers" aria-label="Deep think">🧠</button>
+        <button class="iconbtn" id="jAgent" title="Agent mode: Jarvis works step by step with tools and sees each result (works with small models)" aria-label="Agent mode" style="font:700 12px var(--f-hud)">⚙</button>
         <button class="iconbtn" id="jHermes" title="Hermes mode: your messages go to the Hermes agent on your PC (real tools: web research, your files, your Brain)" aria-label="Hermes mode">⚕</button>
         <button class="iconbtn" id="jVoice" title="Voice on (tap to mute)" aria-label="Voice on or off" hidden>🔊</button>
         <button class="iconbtn" id="jClear" title="Clear conversation" aria-label="Clear conversation">⟲</button>
@@ -1745,6 +1748,11 @@ const splitActions = text => { const T = String(text);
   const shown = T.replace(/```(actions|suggest)[\s\S]*?(```|$)/g, '').replace(/```(actions|suggest)[\s\S]*$/, '').trim();
   const parse = s => { try { return JSON.parse(s); } catch(e){ return parseJSONLoose('{"a":' + s + '}')?.a || null; } };
   return {shown, acts: am ? parse(am[1]) : null, sugg: sm ? (parse(sm[1]) || []).map(String).slice(0, 3) : []}; };
+/* ============ Host bridge for lg-agent.js: the agent tools only touch the app through this object ============ */
+window.LGHost = { C, put, patch, del, findBy, runActions, today, dayItems, activeCourses, courseProg, courseVideos, learnedDue, streak, nowIso, rid, slug, setTab, toast, profile, hermesOnline: () => hermesOnline(),
+  confirm: (text) => new Promise(res => { let d = false; const fin = v => { if (!d) { d = true; closeModal(); res(v); } };
+    openModal(`<h3>Allow this action?</h3><p class="muted" style="word-break:break-word">${esc(String(text).slice(0, 400))}</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" id="agNo">Deny</button><button class="btn primary" id="agYes">Allow</button></div>`, () => { $('#agYes').onclick = () => fin(true); $('#agNo').onclick = () => fin(false); });
+    setTimeout(() => fin(false), 120000); }) };
 /* ============ Hermes bridge: Jarvis → the Hermes agent on the learner's PC
    App writes hermes/<id> {prompt, status:'pending'} → Supabase → scripts/hermes-bridge.mjs on the PC runs it on the
    Hermes API server and streams the reply back into the same doc. meta/hermes is the bridge heartbeat. */
@@ -1796,6 +1804,7 @@ const thread = () => (C('jarvis').get('main') || {}).messages || [];
 function saveThread(msgs){ const m = memory(); return put('jarvis', 'main', {messages: msgs.slice(-40), memory: m}); }
 let pending = null, jAbort = null, jImg = null;
 S.deep = LS.get('deep', false);
+S.agent = LS.get('agentMode', true); const JQ = [];
 
 renderers.push(function jarvis_(){
   $('#jName').textContent = aiName(); $('#fabName').textContent = aiName().replace(/\./g, '');
@@ -1815,14 +1824,14 @@ renderers.push(function jarvis_(){
   if (!hPollT && [...C('hermes').values()].some(h => h.status === 'pending' || h.status === 'running')) hermesPoll();
   if (thread().some(m => m.hid && m.content === '…')) setTimeout(hermesSettle, 0);
   $('#jVoice').hidden = !canSpeak(); $('#jVoice').classList.toggle('on', S.speak); $('#jVoice').textContent = S.speak ? '🔊' : '🔇'; $('#jVoice').title = S.speak ? 'Voice on (tap to mute)' : 'Voice muted (tap to unmute)';
-  $('#jDeep').classList.toggle('on', S.deep);
+  $('#jDeep').classList.toggle('on', S.deep); $('#jAgent').classList.toggle('on', !!S.agent);
   $('#jWave').hidden = !(VOICE.speaking || micState === 'listening');
   $('#jAttach').hidden = !S.imgOK; $('#jImgPrev').hidden = !jImg; if (jImg) $('#jImgPrev').querySelector('span').textContent = jImg.name || 'image';
   $('#jPersonas').innerHTML = PERSONAS.map(p => `<button data-pp="${p.id}" class="${p.id === persona().id ? 'on' : ''}"><b>${esc(p.name)}</b><span>${esc(p.tag)}</span></button>`).join('');
   $$('#jPersonas [data-pp]').forEach(b => b.onclick = () => { LS.set('persona', b.dataset.pp); VOICE.mode = LS.get('voiceMode.'+b.dataset.pp, 'device'); $('#jPersonas').hidden = true; render(); say(persona().hello, true); });
 });
 async function jarvisAsk(text, o={}){
-  text = String(text||'').trim(); if (!text && !jImg) return; if (!text) text = 'What is in this image? Help me learn from it.'; if (S.jBusy) { toast(aiName() + ' is still answering.'); return; }
+  text = String(text||'').trim(); if (!text && !jImg) return; if (!text) text = 'What is in this image? Help me learn from it.'; if (S.jBusy) { if (S.agent) { JQ.push([text, o]); toast('Queued — ' + aiName() + ' will do it next (' + JQ.length + ' waiting).'); return; } toast(aiName() + ' is still answering.'); return; }
   if (S.hermes && !o.local) return hermesAsk(text, o);
   if (!S.sample) { toast('Allow Claude for this page to use ' + aiName() + ' (the page asks the first time).'); return; }
   openJarvis(); stopSpeech();
@@ -1843,20 +1852,27 @@ ${SNAP}
 Categories: ${[...C('categories').values()].map(c => c.name).join(', ')}. Paths: ${[...C('paths').values()].map(p => p.title).slice(0, 20).join('; ')}. Academy: ${[...C('tracks').values()].map(t => t.title).join('; ')}.
 --- end data ---`;
   const input = [{role:'user', content: sys}, ...history, {role:'user', content: text}];
-  jAbort = new AbortController(); let finalText = '', failed = '';
+  jAbort = new AbortController(); let finalText = '', failed = '', agentDid = [], agentRan = false;
   try {
     S.feat = o.label === 'Brief me' ? 'Brief me' : 'Jarvis chat'; { const dT = estTok(SNAP) + 120, hT = estTok(JSON.stringify(history)), mT = estTok(text); S.featParts = {p: {'Instructions': Math.max(0, estTok(sys) - dT), 'Your app data': dT, 'Chat history': hT, 'Your message': mT, 'Image': img ? 1400 : 0}, deep: !!S.deep, img: !!img}; } const opts = {modelTier: o.tier || (S.deep ? 'complex' : S.eco ? 'quick' : 'default'), signal: jAbort.signal, cache: false, onText: ({text}) => { pending[1].content = splitActions(text).shown || '…'; render(); }};
     if (img) opts.images = [img];
-    const r = await S.sample(input, opts); finalText = r.text;
+    if (S.agent && window.LGAgent && !img) {
+      const llm = async (msgs) => (await S.sample(msgs, { modelTier: opts.modelTier, signal: jAbort.signal, cache: false })).text;
+      const ar = await window.LGAgent.ask({ text, history, llm, signal: jAbort.signal, user: profile().name, persona: P.style, memory: mem,
+        onStep: (st) => { pending[1].content = (st.ok ? '▸ ' : '↻ ') + st.tool + '…'; render(); } });
+      if (ar.stopped === 'llm_error' && !ar.steps.length) throw Object.assign(new Error(ar.error), { code: 'agent_llm' });
+      finalText = ar.final || ''; agentDid = ar.did || []; agentRan = true;
+    } else { const r = await S.sample(input, opts); finalText = r.text; }
   } catch(e){ console.warn('jarvis', e); const c = e && e.code;
     finalText = (e && e.text) || '';
     failed = c === 'cancelled' ? '(stopped)' : c === 'not_granted' || c === 'sampling_disabled' || c === 'capability_disabled' ? 'I need your permission to use Claude on this page. Open the page menu → Permissions and allow Claude, then try again.' : c === 'rate_limited' ? 'Rate limited. Give it a minute and try again.' : c === 'session_expired' ? 'Your Claude session expired. Sign in again, then retry.' : c === 'images_unavailable' || c === 'image_rejected' ? 'I could not read that image here. Try a smaller JPG or PNG.' : `I could not get through just now${c ? ' ('+c+')' : ''}. Please try again.`; }
-  const {shown, acts, sugg} = splitActions(finalText);
-  const did = acts ? await runActions(acts) : [];
+  const {shown, acts, sugg} = agentRan ? {shown: finalText.trim(), acts: null, sugg: []} : splitActions(finalText);
+  const did = agentRan ? agentDid : acts ? await runActions(acts) : [];
   const hids = HPEND.splice(0);
   const reply = {role:'assistant', content: (shown || failed || '…').replace(/\n{3,}/g, '\n\n').trim() + (shown && failed && failed !== '(stopped)' ? '\n\n*'+failed+'*' : ''), acts: did, sugg, at: nowIso(), ...(hids.length ? {hids} : {})};
   await saveThread([...thread(), userMsg, reply]); pending = null; S.jBusy = false; jAbort = null; render();
   if (shown && (S.speak || o.speak)) say(shown, true).then(talkYourTurn); else talkYourTurn();
+  if (JQ.length) { const [t2, o2] = JQ.shift(); setTimeout(() => jarvisAsk(t2, o2), 80); }
 }
 function briefMe(){ jarvisAsk(`Give me my spoken daily briefing in your own style: greet me for the time of day, what matters today (plan items, next course video, reviews due, anything overdue), one encouraging line on my progress, and the single first thing to do. 60-90 words, no lists, no Markdown, written to be read aloud.`, {label:'Brief me', speak:true}); }
 $('#jNameBtn').onclick = e => { e.stopPropagation(); $('#jPersonas').hidden = !$('#jPersonas').hidden; };
@@ -1864,6 +1880,7 @@ document.addEventListener('click', e => { if (!e.target.closest('#jPersonas,#jNa
 $('#jAudit').onclick = () => openAudit();
 $('#jStyle').onclick = () => openStyle();
 $('#jDeep').onclick = () => { S.deep = !S.deep; LS.set('deep', S.deep); toast(S.deep ? 'Deep think on: smarter, slower answers.' : 'Deep think off: fast answers.'); render(); };
+$('#jAgent').onclick = () => { S.agent = !S.agent; LS.set('agentMode', S.agent); toast(S.agent ? 'Agent mode on: step-by-step tool use, sees every result, can control the whole app.' : 'Agent mode off: classic one-shot replies.'); render(); };
 $('#jHermes').onclick = () => { S.hermes = !S.hermes; LS.set('hermesMode', S.hermes); toast(S.hermes ? (hermesOnline() ? '⚕ Hermes mode on: messages go to Hermes on your PC (full tools).' : '⚕ Hermes mode on. Your PC looks offline: messages queue until it is on.') : 'Hermes mode off: fast in-app AI. (Jarvis can still hand big jobs to Hermes.)', 4500); render(); };
 $('#jAttach').onclick = () => $('#jFile').click();
 $('#jFile').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return; if (f.size > 8e6) { toast('That image is too large (max 8 MB).'); return; } jImg = f; render(); $('#jInput').focus(); };

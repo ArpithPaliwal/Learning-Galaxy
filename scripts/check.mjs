@@ -92,6 +92,8 @@ if (!(html.indexOf('rel="manifest"') > 0 && html.indexOf('rel="manifest"') < htm
     && html.indexOf('src="lg-knowledge-core.js"') > 0 && html.indexOf('src="lg-knowledge-core.js"') < html.indexOf('src="lg-knowledge.js"')
     && sw.includes('/lg-knowledge-core.js') && sw.includes('/lg-knowledge.js') && bld.includes('lg-knowledge-core.js') && bld.includes('lg-knowledge.js')
     && html.includes("'atlas'].includes(S.tab)");
+  { const ag = html.indexOf('src="lg-agent-core.js"') > 0 && html.indexOf('src="lg-agent-core.js"') < html.indexOf('src="lg-agent.js"') && html.includes('window.LGHost') && sw.includes('/lg-agent-core.js') && sw.includes('/lg-agent.js') && bld.includes('lg-agent-core.js') && bld.includes('lg-agent.js');
+    if (!ag) fail('Agent: lg-agent-core.js + lg-agent.js (core first), window.LGHost, sw.js precache and build.mjs must all be wired'); else console.log('✓ Agent tools are wired'); }
   if (!wired) fail('Atlas: the knowledge collection, #v-atlas/#knHost, both lg-knowledge scripts (core first), the Atlas tab, sw.js precache and build.mjs must all be wired');
   else ok('Atlas (knowledge system) is wired'); }
 // The Notion connector is server-side only (GitHub Actions): no Notion credential or API host may appear in client code or the repo config.
