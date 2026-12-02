@@ -48,6 +48,7 @@ No dependencies, no bundler. Don't add any without a strong reason.
   the `hermes` action Jarvis can emit); `scripts/hermes-bridge.mjs` on the learner's PC polls Supabase, runs them on the
   local Hermes API server (127.0.0.1:8642, key in `%LOCALAPPDATA%/learning-galaxy/mirror.env`) and streams replies back.
   Jarvis also has Brain actions: move_topic, research_topic, open_topic, plan_moves (via `window.LGBrain`).
+- `app/lg-knowledge-core.js` + `app/lg-knowledge.js` — the **Atlas** tab (data-tab `atlas`): knowledge system (nested tree, labelled cross-links, 2D/3D graph, cards, search + discovery, capture/Inbox). Synced collection `knowledge`; pure logic is shared with tests and the Notion connector. `netlify/functions/notion-mirror.ts` mirrors it one-way into Notion (server-side secrets only). Details: `docs/ATLAS.md`.
 - `app/theme-glass.css` — glass layer (loaded last): frosted panels, nebula backdrop, Brain/Kanban/drawer styles.
 - `app/lg-app.js` — the ⚡ App panel (AI key, sync sign-in, Builder, backup import/export), service-worker registration, update banner.
 - `app/sw.js` — stale-while-revalidate app shell; the build stamps `CACHE` so each deploy purges the old cache.

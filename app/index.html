@@ -18,6 +18,8 @@
 <script src="lg-visuals.js" defer></script>
 <script src="vendor/3d-force-graph.min.js" defer></script>
 <script src="lg-brain.js" defer></script>
+<script src="lg-knowledge-core.js"></script>
+<script src="lg-knowledge.js" defer></script>
 <script src="lg-scenes.js" defer></script>
 <script src="lg-pets.js" defer></script>
 </head><body>
@@ -495,7 +497,7 @@ select.sel{background:rgb(var(--c-s0) / .8);border:1px solid var(--line-2);borde
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:45;justify-content:space-around;background:rgb(var(--c-s0) / .96);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px max(8px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
   .tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;padding:6px 4px;flex:1}
   .tabs button::before{font-size:18px;line-height:1;font-family:system-ui}
-  .tabs button[data-tab="today"]::before{content:"☀"}.tabs button[data-tab="galaxy"]::before{content:"◉"}.tabs button[data-tab="courses"]::before{content:"▶"}.tabs button[data-tab="library"]::before{content:"▤"}
+  .tabs button[data-tab="atlas"]::before{content:"⌬"}.tabs button[data-tab="today"]::before{content:"☀"}.tabs button[data-tab="galaxy"]::before{content:"◉"}.tabs button[data-tab="courses"]::before{content:"▶"}.tabs button[data-tab="library"]::before{content:"▤"}
   .tabs button.on::after{display:none}
   .tabs button.on::before{text-shadow:0 0 12px var(--accent)}
   main{padding-block:16px 150px}
@@ -723,6 +725,7 @@ details.acc{border-radius:16px;border-color:rgb(var(--c-acc) / .14);background:r
         <button data-tab="radar">Radar</button>
         <button data-tab="courses">Courses</button>
         <button data-tab="library">Library</button>
+        <button data-tab="atlas">Atlas</button>
       </nav>
       <div class="right">
         <button class="iconbtn" id="cmdBtn" title="Command bar (Ctrl+K)" aria-label="Command bar">⌘</button>
@@ -780,6 +783,11 @@ details.acc{border-radius:16px;border-color:rgb(var(--c-acc) / .14);background:r
           <button class="btn small ghost" id="smSuggT" title="Include AI-suggested topics in the bucket">+ AI suggestions</button></div>
         <div class="sm-wrap" id="smWrapRow"><div style="min-width:0"><div id="smMapWrap"><div class="mp" id="smMap"></div></div><div class="sm-lanes" id="smLanes"></div></div><aside class="card sm-panel" id="smPanel" hidden></aside></div>
         <p class="faint" id="smFoot" style="font-size:12.5px;margin-top:10px">Overview: what you are learning, what is waiting in your bucket, and what you have mastered. Lanes: move topics between stages (drag on a computer).</p>
+      </section>
+
+      <!-- ATLAS (knowledge system: lg-knowledge.js) -->
+      <section class="view" id="v-atlas" hidden>
+        <div id="knHost"></div>
       </section>
 
       <!-- RADAR -->
@@ -1084,7 +1092,7 @@ function parseJSONLoose(t){ const tries = [t]; const f = String(t).match(/```(?:
   for (const x of tries) { try { return JSON.parse(x); } catch(_){} } return undefined; }
 
 /* ============ state & data ============ */
-const COLS = ['meta','plans','courses','topics','paths','tasks','done','research','buckets','instagram','news','problems','categories','tracks','jarvis','sessions','trends','usage','hermes'];
+const COLS = ['knowledge','meta','plans','courses','topics','paths','tasks','done','research','buckets','instagram','news','problems','categories','tracks','jarvis','sessions','trends','usage','hermes'];
 const S = { db:null, sample:null, mcp:null, dict:null, tts:null, downloads:null, col:Object.fromEntries(COLS.map(c => [c, new Map()])), loaded:{},
   tab: LS.get('tab','today'), sub: LS.get('sub','topics'), day: today(), course: null, speak: LS.get('speak', true), jBusy:false };
 const C = n => S.col[n];
@@ -2543,7 +2551,7 @@ const CMD = { items:[], i:0 };
 function cmdSources(){
   const go = (tab, sub) => () => { if (sub) { S.sub = sub; LS.set('sub', sub); } if (tab === 'courses') S.course = null; setTab(tab); };
   const L = [
-    ['☀ Today', 'go home dashboard', go('today')], ['◉ Skill Map', 'overview bucket mastered lanes', go('galaxy')], ['⌁ Radar', 'news trending github watchlist', go('radar')], ['▶ Courses', 'my courses youtube', go('courses')], ['▤ Library', 'topics paths research dsa tasks', go('library')],
+    ['☀ Today', 'go home dashboard', go('today')], ['◉ Skill Map', 'overview bucket mastered lanes', go('galaxy')], ['⌬ Atlas', 'knowledge atlas tree graph cards notes links relationships capture inbox', go('atlas')], ['⌁ Radar', 'news trending github watchlist', go('radar')], ['▶ Courses', 'my courses youtube', go('courses')], ['▤ Library', 'topics paths research dsa tasks', go('library')],
     ['🧪 Neural Lab', 'playground train network micrograd', () => openLab()], ['🔍 Attention visualiser', 'transformer heads softmax', () => openAtt()], ['⚔ Training sim', 'quiz battle test', () => openBattlePicker()],
     ['◷ Focus 25 min', 'pomodoro timer', () => focusPicker(nextThing()?.title || '', '', 25)], ['↻ Review flashcards', 'spaced repetition cards due', () => openReview()], ['▶ Brief me', 'daily briefing voice (uses tokens)', () => { S.speak = true; briefMe(); }],
     ['🧾 Token audit', 'usage cost tokens', () => openAudit()], ['⚙ Settings', 'voice persona mic profile', () => $('#settingsBtn').click()], ['🗓 Plan my week', 'schedule (uses tokens)', () => planWeek()], ['🎙 Talk mode', 'voice conversation hands-free', () => { openJarvis(); talkToggle(); }],
@@ -2574,7 +2582,7 @@ document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.ke
 window.LGApp = { openTopic: (id) => openTopic(id), setTab: (t) => setTab(t) };
 // the Brain (lg-brain.js, deferred) reaches the app only through this object
 window.LGCore = { S, C, SM, put, patch, del, render, renderers, toast, md, esc, slug, rid, today, addDays, nowIso, LS, safeUrl, catOf, subjColor, openModal, closeModal, confirmBox, recordDone, teachBack, startBattle, focusPicker, createCourse, openJarvis, jarvisAsk, fireBot, setTab, aiName };
-setTab(['today','galaxy','radar','courses','library'].includes(S.tab) ? S.tab : 'today');
+setTab(['today','galaxy','radar','courses','library','atlas'].includes(S.tab) ? S.tab : 'today');
 connect().then(() => { wireDict(); render(); });
 setInterval(() => { if (S.day < today() && S.tab === 'today') { S.day = today(); } render(); }, 60000);
 })();

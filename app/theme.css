@@ -137,6 +137,7 @@ main{padding-block:28px 140px;max-width:1120px}
 .tabs button[data-tab="radar"]::before{content:"⌁"}
 .tabs button[data-tab="courses"]::before{content:"▶"}
 .tabs button[data-tab="library"]::before{content:"▤"}
+.tabs button[data-tab="atlas"]::before{content:"⌬"}
 @media (min-width:641px) and (max-width:1100px){.tabs button::before{display:none}}
 
 /* ---------- phone: bottom tab bar ---------- */

@@ -1,0 +1,527 @@
+/* Learning Galaxy — Atlas (knowledge system UI).
+ * Nested tree + labelled cross-links + 2D/3D graph + cards + editor + search with live discovery + quick capture.
+ * Data: cloud-synced collection `knowledge` (see lg-knowledge-core.js). Existing topics/notes/progress are never modified;
+ * an Atlas item may point at a topic (`topicRef`) and shows its status read-only.
+ * Talks to the main app only through window.LGCore, like the Brain does. */
+(function () {
+  'use strict';
+  const K = window.LGCore, Core = window.LGKCore;
+  if (!K || !Core) { console.warn('Atlas disabled: LGCore or LGKCore missing'); return; }
+  const { S, C, put, patch, del, render, toast, esc, LS } = K;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const COL = { area: '#FFB547', topic: '#5EC8FF', concept: '#B48CFF', resource: '#3DDC97', project: '#FF7A90', note: '#9AA3C7' };
+  const TYPE_NAME = { area: 'Area', topic: 'Topic', concept: 'Concept', resource: 'Resource', project: 'Project', note: 'Note' };
+  const COLLECTION = Core.COLLECTION;
+  const A = { sel: null, view: LS.get('knView', '2d'), pane: 'tree', q: '', collapsed: LS.get('knCollapsed', {}), cardType: 'all', cardSort: 'tree',
+    focus: false, lbl: true, items: [], map: new Map(), undo: [], best: null, web: [], webSeq: 0, hover: null, built: false, pend: new Map() };
+  window.LGAtlas = A;
+  const short = (t) => String(t);
+  const narrow = () => { const h = $('#knHost'); return !!h && h.clientWidth < 700; };
+  const dt = (u) => (typeof u === 'number' ? u : Date.parse(u) || 0);
+
+  /* ------------------------------------------------------------------ data */
+  function refresh() {
+    A.items = [...C(COLLECTION).values()].map((d) => Core.normalize(d, d.id));
+    A.map = Core.byId(A.items);
+    if (A.sel && !A.map.has(A.sel)) A.sel = null;
+  }
+  const get = (id) => A.map.get(id);
+  const kids = (p) => Core.childrenOf(A.items, p);
+  const dataOf = (it) => { const { id, ...d } = it; if (d.extra) { Object.assign(d, d.extra); delete d.extra; } delete d.updated; return d; };
+
+  /** Every write goes through here so Undo can invert it. `prev` holds the old values of the patched fields. */
+  function record(entry) { A.undo.push(entry); if (A.undo.length > 60) A.undo.shift(); updUndo(); }
+  function edit(id, p, opts = {}) {
+    const cur = get(id); if (!cur) return;
+    const prev = {}; for (const k of Object.keys(p)) prev[k] = cur[k];
+    const last = A.undo[A.undo.length - 1], now = Date.now();
+    if (opts.burst && last && last.kind === 'patch' && last.id === id && Object.keys(p).every((k) => k in last.prev) && now - last.at < 1500) last.at = now;
+    else record({ kind: 'patch', id, prev, at: now });
+    Object.assign(cur, p); // optimistic: the next snapshot confirms it
+    patch(COLLECTION, id, p);
+  }
+  function editMany(patches, label) {
+    if (!patches.length) return;
+    record({ kind: 'batch', label, steps: patches.map((x) => ({ id: x.id, prev: Object.fromEntries(Object.keys(x.patch).map((k) => [k, (get(x.id) || {})[k]])) })), at: Date.now() });
+    for (const x of patches) { const cur = get(x.id); if (cur) Object.assign(cur, x.patch); patch(COLLECTION, x.id, x.patch); }
+  }
+  function create(fields, opts = {}) {
+    if (fields.order == null) fields = Object.assign({}, fields, { order: kids(fields.parent || null).length });
+    const it = Core.makeItem(fields); const id = it.id;
+    put(COLLECTION, id, dataOf(it)); A.items.push(it); A.map.set(id, it);
+    if (!opts.silent) record({ kind: 'create', id, at: Date.now() });
+    return it;
+  }
+  function remove(id) {
+    const it = get(id); if (!it) return;
+    const fix = Core.deletionPatches(A.items, id);
+    record({ kind: 'delete', id, data: dataOf(it), fix: fix.map((x) => ({ id: x.id, prev: Object.fromEntries(Object.keys(x.patch).map((k) => [k, (get(x.id) || {})[k]])) })), at: Date.now() });
+    for (const x of fix) patch(COLLECTION, x.id, x.patch);
+    del(COLLECTION, id);
+    if (A.sel === id) A.sel = it.parent && get(it.parent) ? it.parent : null;
+  }
+  function undo() {
+    const e = A.undo.pop(); updUndo(); if (!e) return toast('Nothing to undo');
+    if (e.kind === 'patch') patch(COLLECTION, e.id, e.prev);
+    else if (e.kind === 'batch') e.steps.forEach((s) => patch(COLLECTION, s.id, s.prev));
+    else if (e.kind === 'create') del(COLLECTION, e.id);
+    else if (e.kind === 'delete') { put(COLLECTION, e.id, e.data); e.fix.forEach((s) => patch(COLLECTION, s.id, s.prev)); }
+    toast('Undone');
+  }
+  const updUndo = () => { const b = $('#knUndo'); if (b) b.disabled = !A.undo.length; };
+
+  /* ------------------------------------------------------------------ link previews (public no-key sources; client-side cache) */
+  const PV = LS.get('knPv', {}); const pvPend = {};
+  const persistPv = () => { try { LS.set('knPv', PV); } catch (e) { /* quota */ } };
+  async function pvFetch(url) {
+    if (!Core.isUrl(url) || PV[url] || pvPend[url]) return; const k = Core.linkKind(url);
+    if (k.kind === 'instagram') { PV[url] = {}; return; }
+    pvPend[url] = 1; let d = {};
+    try {
+      const enc = encodeURIComponent(url);
+      if (['youtube', 'vimeo', 'twitter', 'tiktok'].includes(k.kind)) { const j = await (await fetch('https://noembed.com/embed?url=' + enc)).json(); d = { title: j.title, author: j.author_name, image: j.thumbnail_url }; }
+      else { const j = await (await fetch('https://api.microlink.io/?url=' + enc)).json(); d = j.status === 'success' ? { title: j.data.title, desc: j.data.description, image: j.data.image && j.data.image.url, author: j.data.publisher } : { err: 1 }; }
+    } catch (e) { d = { err: 1 }; }
+    PV[url] = d; if (!d.err) persistPv(); pvRefreshSoon();
+  }
+  let pvT; const pvRefreshSoon = () => { clearTimeout(pvT); pvT = setTimeout(() => { $$('.kn-pv[data-url]:not(.emb)').forEach((e) => { const t = document.createElement('div'); t.innerHTML = pvCard(e.dataset.url, e.dataset.label, e.classList.contains('slim')); e.replaceWith(t.firstElementChild); }); if (A.view === 'cards' && S.tab === 'atlas') drawCards(); }, 200); };
+  function thumbOf(url) { const k = Core.linkKind(url); if (k.thumb) return k.thumb; pvFetch(url); return (PV[url] || {}).image || ''; }
+  function pvCard(url, label, slim) {
+    const k = Core.linkKind(url), d = PV[url] || {}, th = thumbOf(url), emb = !!k.embed;
+    const t1 = label || d.title || (k.kind === 'instagram' ? (k.profile ? '@' + k.id : 'Instagram ' + k.id) : k.name);
+    const t2 = label && d.title && d.title !== label ? d.title : d.desc || '';
+    return `<div class="kn-pv ${slim ? 'slim' : ''}" data-url="${esc(url)}" data-label="${esc(label || '')}"><div class="kn-pvi" ${emb ? 'data-play' : ''}>${th ? `<img src="${esc(th)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span class="kn-pvic">🔗</span>`}${emb ? '<span class="kn-play">▶</span>' : ''}</div><div class="kn-pvb"><b>${esc(t1)}</b>${t2 ? `<small>${esc(t2.slice(0, 110))}</small>` : ''}<small>${esc(k.name)}${d.author ? ' · ' + esc(d.author) : ''} · <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">open ↗</a></small></div></div>`;
+  }
+  document.addEventListener('click', (e) => {
+    const pl = e.target.closest && e.target.closest('.kn [data-play]'); if (!pl) return;
+    const box = pl.closest('.kn-pv'), k = Core.linkKind(box.dataset.url); if (!k.embed) return;
+    const f = document.createElement('iframe'); f.src = k.embed + (k.kind === 'youtube' ? '?autoplay=1&rel=0' : '');
+    f.style.height = (k.kind === 'youtube' ? box.clientWidth * 9 / 16 : Math.min(520, Math.max(400, box.clientWidth * 1.25))) + 'px';
+    f.allow = 'autoplay; encrypted-media; picture-in-picture'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; pl.replaceWith(f); box.classList.add('emb');
+  });
+
+  /* ------------------------------------------------------------------ styles + shell */
+  function css() {
+    if ($('#knCss')) return;
+    const s = document.createElement('style'); s.id = 'knCss';
+    s.textContent = `
+#knHost{container-type:inline-size}
+.kn{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.kn-top{display:flex;gap:8px;align-items:center;position:relative;flex-wrap:wrap}
+.kn-top h2{margin:0 8px 0 0;font:700 20px var(--f-hud,inherit)}
+.kn-q{flex:1 1 260px;min-width:0}
+.kn-sub{display:none;gap:6px}
+.kn-sub button{flex:1}
+.kn-main{display:grid;grid-template-columns:270px minmax(0,1fr) 380px;gap:10px;height:calc(100vh - 170px);min-height:560px}
+.kn-pane{min-height:0;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md,14px)}
+.kn-ph{display:flex;gap:6px;align-items:center;padding:8px 10px;position:sticky;top:0;background:var(--panel);z-index:3;border-bottom:1px solid var(--line)}
+.kn-ph b{flex:1}
+.kn-stagebox{display:flex;flex-direction:column;overflow:hidden;padding:0}
+.kn-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line)}
+.kn-seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.kn-seg button{border:0;border-radius:0;background:none;padding:6px 10px;color:var(--fg-2);cursor:pointer}
+.kn-seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.kn .b{background:var(--panel-2);border:1px solid var(--line);border-radius:9px;padding:6px 10px;color:var(--fg);cursor:pointer;min-height:34px}
+.kn .b:hover{border-color:var(--accent)} .kn .b.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700} .kn .b.dng{color:var(--crit)} .kn .b.sm{min-height:28px;padding:3px 8px;font-size:12px} .kn .b:disabled{opacity:.4;cursor:default}
+.kn input,.kn select,.kn textarea{width:100%;background:var(--bg-2,var(--panel-2));border:1px solid var(--line);border-radius:9px;padding:7px 9px;min-height:36px;color:var(--fg);font:inherit}
+.kn input[type=checkbox]{width:auto;min-height:0} .kn input[type=range]{padding:0;min-height:0}
+.kn textarea{min-height:120px;resize:vertical}
+.kn-c2,.kn-c3,.kn-c23{display:none}
+.kn-stage.v-2d .kn-c2,.kn-stage.v-2d .kn-c23,.kn-stage.v-3d .kn-c3,.kn-stage.v-3d .kn-c23{display:inline-flex;align-items:center;gap:6px}
+.kn-view{position:relative;flex:1;min-height:0;overflow:hidden;background:radial-gradient(ellipse at 18% 12%,rgb(120 90 255 / .22),transparent 55%),radial-gradient(ellipse at 88% 85%,rgb(14 130 190 / .25),transparent 55%),radial-gradient(circle at 50% 40%,#0a1730,#02060f)}
+#knSvg,#knCv,#knCards{position:absolute;inset:0;width:100%;height:100%;display:none}
+#knSvg,#knCv{touch-action:none}
+.v-2d #knSvg,.v-3d #knCv{display:block} .v-cards #knCards{display:block}
+#knCards{overflow:auto;padding:10px;background:var(--bg)}
+.kn-legend{position:absolute;left:8px;bottom:8px;font-size:11px;color:#9EC0DD;background:#02060fcc;padding:5px 8px;border-radius:8px;display:flex;gap:8px;flex-wrap:wrap;max-width:92%;pointer-events:none;z-index:2}
+.v-cards .kn-legend{display:none} .kn-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px}
+.kn-hint{position:absolute;right:8px;top:6px;font-size:11px;color:#9EC0DD;pointer-events:none;display:none}
+.v-3d .kn-hint{display:block}
+.kn-tn{display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:8px;cursor:pointer;min-height:34px}
+.kn-tn:hover{background:var(--panel-2)} .kn-tn.sel{background:rgb(var(--c-acc) / .18);outline:1px solid var(--accent)} .kn-tn.dz{outline:2px dashed var(--accent)}
+.kn-tg{width:22px;text-align:center;color:var(--fg-3);flex:none} .kn-dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.kn-tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kn-xl{font-size:11px;color:var(--fg-3);background:var(--panel-2);border-radius:10px;padding:0 6px}
+.kn-kids{margin-left:14px;border-left:1px dashed var(--line);padding-left:4px}
+.kn-root{margin:10px 4px;padding:8px;border:1px dashed var(--line);border-radius:8px;color:var(--fg-3);font-size:12px;text-align:center} .kn-root.dz{border-color:var(--accent);color:var(--fg)}
+.kn-sec{padding:10px} .kn-sec h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-3)}
+.kn-row{display:flex;gap:6px;margin-bottom:6px;align-items:center} .kn-row>*{min-width:0}
+.kn-l{display:block;font-size:12px;color:var(--fg-3);margin:8px 0 3px}
+.kn-chip{display:inline-flex;gap:6px;align-items:center;background:var(--panel-2);border:1px solid var(--line);border-radius:14px;padding:3px 9px;margin:0 4px 4px 0;cursor:pointer}
+.kn-chip .rl{color:var(--accent);font-size:12px}.kn-chip.in .rl{color:var(--crit)}
+.kn-rel{display:flex;gap:6px;align-items:center;margin-bottom:5px} .kn-rel input{flex:1.1;min-height:32px;color:var(--accent)} .kn-rel a{flex:1.5;cursor:pointer;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kn-crumb{font-size:12px;color:var(--fg-3);margin-bottom:6px} .kn-crumb a{color:var(--accent);cursor:pointer}
+.kn-empty{padding:20px;color:var(--fg-3);text-align:center}
+.kn-pv{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:4px}
+.kn-pvi{position:relative;aspect-ratio:16/9;background:linear-gradient(135deg,#16305a,#071326);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.kn-pvi img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover} .kn-pvic{font-size:30px;opacity:.7}
+.kn-play{position:absolute;width:50px;height:50px;border-radius:50%;background:#000a;color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;border:2px solid #fff8}
+.kn-pvi[data-play]{cursor:pointer} .kn-pv iframe{width:100%;border:0;display:block;background:#000}
+.kn-pvb{padding:7px 10px} .kn-pvb b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .kn-pvb small{color:var(--fg-3);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kn-pv.slim .kn-pvi{aspect-ratio:auto;height:64px}
+.kn-cbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px} .kn-cbar select{width:auto}
+.kn-chp{border-radius:14px!important;min-height:30px!important;padding:3px 11px!important} .kn-chp.on{background:var(--accent)!important;color:var(--accent-ink)!important;font-weight:700}
+.kn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:10px}
+.kn-card{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--tc);border-radius:12px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:transform .15s,box-shadow .15s}
+.kn-card:hover{transform:translateY(-3px);box-shadow:0 8px 26px color-mix(in srgb,var(--tc) 38%,transparent)} .kn-card.sel{outline:2px solid var(--fg)}
+.kn-cth{height:110px;background:#02060f;overflow:hidden;position:relative} .kn-cth img{width:100%;height:100%;object-fit:cover;display:block}
+.kn-cb{padding:9px 10px;display:flex;flex-direction:column;gap:5px;flex:1} .kn-cb small{color:var(--fg-3)} .kn-cb h4{margin:0;font-size:15px}
+.kn-cb p{margin:0;color:var(--fg-2);font-size:13px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.kn-bar2{height:5px;background:var(--panel-2);border-radius:3px;overflow:hidden} .kn-bar2 i{display:block;height:100%;background:var(--tc)}
+.kn-tag{display:inline-block;font-size:11px;background:var(--panel-2);border-radius:9px;padding:0 7px;margin:0 3px 3px 0;color:var(--fg-3)}
+.kn-mini{display:inline-flex;gap:4px;font-size:11px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:1px 7px;margin:0 3px 3px 0;cursor:pointer} .kn-mini b{color:var(--accent);font-weight:600}
+.kn-card.new{align-items:center;justify-content:center;border-style:dashed;min-height:140px;color:var(--fg-3)}
+.kn-hc{position:fixed;z-index:80;width:270px;pointer-events:none;display:none;background:var(--panel);border:1px solid var(--tc,var(--accent));border-radius:14px;overflow:hidden;box-shadow:0 12px 40px #000b,0 0 28px color-mix(in srgb,var(--tc,#5EC8FF) 45%,transparent)}
+.kn-hc.pin{pointer-events:auto} .kn-hc img{width:100%;height:120px;object-fit:cover;display:block} .kn-hb{padding:10px 12px;display:flex;flex-direction:column;gap:5px}
+.kn-hb h4{margin:0;font-size:16px} .kn-hb small{color:var(--fg-3)} .kn-hb p{margin:0;font-size:13px;color:var(--fg-2);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.kn-hb .hr div{font-size:12px;color:var(--fg-2)} .kn-hb .hr b{color:var(--accent);font-weight:600}
+.kn-so{display:none;position:absolute;left:0;top:46px;z-index:60;background:var(--panel);border:1px solid var(--accent);box-shadow:0 12px 40px #000a;overflow:auto;border-radius:12px;width:min(700px,100%);max-height:72vh}
+.kn-so.show{display:block} .kn-so h3{margin:0;padding:10px 10px 4px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-3)}
+.kn-sr{padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer} .kn-sr:hover{background:var(--panel-2)} .kn-sr small{display:block;color:var(--fg-3)}
+.kn-wr{display:flex;gap:10px;padding:9px 10px;border-bottom:1px solid var(--line)} .kn-wr img{width:64px;height:64px;object-fit:cover;border-radius:8px;flex:none} .kn-wr .wb{flex:1;min-width:0} .kn-wr .wb small{display:block;color:var(--fg-3)} .kn-wr .wb a{font-weight:600}
+.kn-src{font-size:10px;border-radius:4px;padding:0 5px;background:var(--panel-2);color:var(--accent);margin-right:4px;text-transform:uppercase}
+.kn-add{display:none;gap:6px;margin-top:6px;flex-wrap:wrap} .kn-add.show{display:flex} .kn-add select{flex:1;min-width:110px}
+.kn mark{background:rgb(255 181 71 / .35);color:inherit;border-radius:3px}
+@container (max-width:1100px){.kn-main{grid-template-columns:240px minmax(0,1fr)}#knItem{grid-column:1 / -1}.kn-main{height:auto}.kn-pane{max-height:70vh}.kn-stagebox{height:70vh}}
+@container (max-width:700px){.kn-sub{display:flex}.kn-main{display:block}.kn-main>.kn-pane{display:none}.kn-main>.kn-pane.on{display:flex}.kn-main>#knTree.on,.kn-main>#knItem.on{display:block}.kn-stagebox{height:calc(100vh - 230px);min-height:420px}.kn-hc.pin{left:8px!important;right:8px;bottom:70px;top:auto!important;width:auto;max-height:55vh;overflow:auto}.kn-grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}.kn-hint{display:none!important}.kn-bar{flex-wrap:nowrap;overflow-x:auto}.kn-bar>*{flex:none}.kn-so{position:fixed;left:6px;right:6px;top:120px;bottom:70px;width:auto;max-height:none}}
+`;
+    document.head.append(s);
+  }
+  function shell() {
+    if (A.built) return; const host = $('#knHost'); if (!host) return; css(); A.built = true;
+    host.innerHTML = `<div class="kn">
+ <div class="kn-top"><h2>Atlas</h2><input class="kn-q" id="knQ" type="search" placeholder="Search notes — and discover new things…" autocomplete="off">
+  <button class="b" id="knCap" title="Quick capture to Inbox">⚡ Capture</button><button class="b" id="knUndo" title="Undo (Ctrl+Z)" disabled>↶</button><button class="b pri" id="knNew">＋ New</button><button class="b" id="knMenu" title="Export, backup, Notion mirror">⋯</button>
+  <div class="kn-so" id="knSo"><div class="kn-ph"><b>Search</b><span id="knSq" style="color:var(--fg-3);font-size:12px"></span><button class="b sm" id="knSx">✕</button></div><div id="knSl"></div><div id="knSr"></div><div id="knSw"></div><div id="knSe"></div></div></div>
+ <div class="kn-sub" id="knSub"><button class="b on" data-p="tree">🌳 Tree</button><button class="b" data-p="explore">🕸 Explore</button><button class="b" data-p="item">📝 Item</button></div>
+ <div class="kn-main">
+  <section class="kn-pane on" id="knTree"></section>
+  <section class="kn-pane kn-stagebox kn-stage v-2d" id="knStage">
+   <div class="kn-bar"><div class="kn-seg" id="knSeg"><button data-v="2d">🕸 2D</button><button data-v="3d">🧊 3D</button><button data-v="cards">🗂 Cards</button></div>
+    <button class="b kn-c23" id="knFocus">Focus: all</button><button class="b kn-c23" id="knLbl">Labels: on</button><button class="b kn-c2" id="knFit">Fit</button>
+    <button class="b kn-c3" id="knAuto">Auto-rotate: on</button><label class="kn-c3" style="font-size:12px;color:var(--fg-3)" title="Rotation speed">⟳ <input type="range" id="knSpd" min="0" max="4" step="0.1" value="1" style="width:100px"> <span id="knSpdV">1.0×</span></label>
+    <button class="b kn-c3" id="knDir">⇄ direction</button><button class="b kn-c3" id="knFx">✨ FX: on</button></div>
+   <div class="kn-view"><svg id="knSvg"></svg><canvas id="knCv"></canvas><div id="knCards"></div><div class="kn-hint">hover a node for its card · drag to rotate · scroll / pinch to zoom</div><div class="kn-legend" id="knLeg"></div></div>
+  </section>
+  <section class="kn-pane" id="knItem"></section>
+ </div></div><div class="kn-hc" id="knHc"></div>`;
+    wire();
+  }
+
+  /* ------------------------------------------------------------------ tree */
+  const isDue = (x) => Core.isDue(x);
+  function drawTree() {
+    const p = $('#knTree'); const anyC = Object.values(A.collapsed).some(Boolean);
+    const node = (x) => { const k = kids(x.id), open = !A.collapsed[x.id];
+      return `<div><div class="kn-tn ${A.sel === x.id ? 'sel' : ''}" data-id="${esc(x.id)}" draggable="true"><span class="kn-tg" data-tg="${esc(x.id)}">${k.length ? (open ? '▾' : '▸') : '·'}</span><span class="kn-dot" style="background:${COL[x.type]}"></span><span class="kn-tt">${esc(x.title)}</span>${x.meta.pinned ? '<span style="color:var(--warn)">★</span>' : ''}${Core.relationCount(A.items, x.id) ? `<span class="kn-xl" title="cross-links">⇄ ${Core.relationCount(A.items, x.id)}</span>` : ''}</div>${k.length && open ? `<div class="kn-kids">${k.map(node).join('')}</div>` : ''}</div>`; };
+    p.innerHTML = `<div class="kn-ph"><b>Hierarchy</b><button class="b sm" id="knExp">${anyC ? 'Expand all' : 'Collapse all'}</button></div><div class="kn-sec">${kids(null).map(node).join('') || '<div class="kn-empty">No items yet. Press ＋ New or ⚡ Capture.</div>'}<div class="kn-root" id="knRoot">⤴ Drag an item here to move it to top level</div></div>`;
+    let drag = null;
+    $$('.kn-tn', p).forEach((e) => {
+      e.onclick = (ev) => { const tg = ev.target.closest('[data-tg]'); if (tg && kids(tg.dataset.tg).length) { A.collapsed[tg.dataset.tg] = !A.collapsed[tg.dataset.tg]; LS.set('knCollapsed', A.collapsed); drawTree(); return; } select(e.dataset.id, true); };
+      e.ondragstart = (ev) => { drag = e.dataset.id; ev.dataTransfer.setData('text/plain', drag); ev.dataTransfer.effectAllowed = 'move'; };
+      e.ondragover = (ev) => { if (drag && Core.canMove(A.items, drag, e.dataset.id).ok) { ev.preventDefault(); e.classList.add('dz'); } };
+      e.ondragleave = () => e.classList.remove('dz');
+      e.ondrop = (ev) => { ev.preventDefault(); e.classList.remove('dz'); moveTo(drag, e.dataset.id); };
+    });
+    const rd = $('#knRoot', p); rd.ondragover = (ev) => { if (drag) { ev.preventDefault(); rd.classList.add('dz'); } }; rd.ondragleave = () => rd.classList.remove('dz'); rd.ondrop = (ev) => { ev.preventDefault(); moveTo(drag, null); };
+    $('#knExp', p).onclick = () => { if (anyC) A.collapsed = {}; else A.items.forEach((x) => { if (kids(x.id).length) A.collapsed[x.id] = true; }); LS.set('knCollapsed', A.collapsed); drawTree(); };
+  }
+  function moveTo(id, parent) {
+    try { const patches = Core.moveItem(A.items, id, parent); if (!patches.length) return; if (parent) { A.collapsed[parent] = false; LS.set('knCollapsed', A.collapsed); } editMany(patches, 'move'); toast('Moved'); drawAll(); }
+    catch (e) { toast(e.message); }
+  }
+  function select(id, goItem) {
+    A.sel = id; drawTree(); drawItem(true); afterSelect(); if (goItem && narrow()) pane('item');
+  }
+  function afterSelect() { if (A.view === 'cards') drawCards(); else if (A.view === '2d') { if (A.focus) drawGraph(true); else glow(); } }
+  function pane(p) { A.pane = p; const m = { tree: '#knTree', explore: '#knStage', item: '#knItem' }; $$('.kn-main>.kn-pane').forEach((e) => e.classList.toggle('on', '#' + e.id === m[p])); $$('#knSub button').forEach((b) => b.classList.toggle('on', b.dataset.p === p)); hideHc(); if (p === 'explore') setTimeout(() => { if (A.view === '2d') fit(); else if (A.view === '3d') start3(); }, 50); }
+
+  /* ------------------------------------------------------------------ editor */
+  function drawItem(force) {
+    const p = $('#knItem'); const x = get(A.sel);
+    if (!force && p.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return; // never steal focus while typing
+    if (!x) { p.innerHTML = '<div class="kn-empty">Select an item from the tree, graph or cards.<br><br><button class="b pri" id="knE0">＋ New top-level item</button></div>'; $('#knE0').onclick = () => addItem(null); return; }
+    const desc = Core.descendantIds(A.items, x.id); const opts = Core.flat(A.items).filter((o) => o.id !== x.id && !desc.has(o.id));
+    const labels = [...new Set(A.items.flatMap((i) => i.rels.map((r) => r.label)).concat(['see also', 'prerequisite for', 'depends on', 'applied in', 'contrasts with', 'inspired by', 'explained by']))];
+    const topic = x.topicRef ? C('topics').get(x.topicRef) : null; const topics = [...C('topics').values()].filter((t) => !t.hidden).sort((a, b) => String(a.title).localeCompare(String(b.title)));
+    const nlinks = Core.urlsIn(x.notes).filter((u) => !x.links.some((l) => l.url === u));
+    const inc = Core.incoming(A.items, x.id);
+    p.innerHTML = `<div class="kn-ph"><b>Item</b><button class="b sm" id="knStar" title="Pin">${x.meta.pinned ? '★' : '☆'}</button><button class="b sm" id="knChild">＋ Child</button><button class="b sm dng" id="knDel">Delete</button></div>
+<div class="kn-sec"><div class="kn-crumb">${Core.pathOf(A.items, x.id).map((a) => `<a data-go="${esc(a.id)}">${esc(a.title)}</a>`).join(' › ')}</div>
+ <div style="font-size:11px;color:var(--fg-3)">ID <code>${esc(x.id)}</code> · stable; never changes when moved or renamed</div>
+ <label class="kn-l">Title</label><input id="knT" value="${esc(x.title)}" maxlength="300">
+ <div class="kn-row"><div style="flex:1"><label class="kn-l">Type</label><select id="knTy">${Core.TYPES.map((k) => `<option value="${k}" ${x.type === k ? 'selected' : ''}>${TYPE_NAME[k]}</option>`).join('')}</select></div><div style="flex:1"><label class="kn-l">Status</label><select id="knSt">${Core.STATUSES.map((s) => `<option ${x.meta.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
+ <label class="kn-l">Parent (its one place in the tree)</label><select id="knP"><option value="">— top level —</option>${opts.map((o) => `<option value="${esc(o.id)}" ${x.parent === o.id ? 'selected' : ''}>${esc(Core.pathOf(A.items, o.id).map((a) => a.title).join(' › '))}</option>`).join('')}</select>
+ <label class="kn-l">Progress: <span id="knPv">${x.meta.progress}</span>%</label><input id="knPr" type="range" min="0" max="100" value="${x.meta.progress}">
+ <label class="kn-l">Tags (comma separated)</label><input id="knTg" value="${esc(x.meta.tags.join(', '))}">
+ <div class="kn-row" style="margin-top:8px"><div style="flex:1;font-size:12px;color:var(--fg-3)">Last reviewed: ${x.meta.reviewed ? new Date(x.meta.reviewed).toLocaleDateString() : 'never'}${isDue(x) ? ' · <span style="color:var(--warn)">🔁 due</span>' : ''}</div><button class="b sm" id="knRev">✓ Mark reviewed</button></div>
+ <label class="kn-l">Notes <span>(URLs you paste here get a preview below)</span></label><textarea id="knN">${esc(x.notes)}</textarea><div id="knNl">${nlinks.map((u, i) => `<div style="margin-top:6px">${pvCard(u, '', true)}<button class="b sm" data-ns="${i}">＋ Save to links</button></div>`).join('')}</div></div>
+<div class="kn-sec"><h3>Linked Galaxy topic (read-only)</h3>${topic ? `<div class="kn-row"><div style="flex:1"><b>${esc(topic.title)}</b><div style="font-size:12px;color:var(--fg-3)">${esc(topic.status || '')}${topic.level != null ? ' · level ' + esc(topic.level) : ''} — owned by the Brain; Atlas never edits it</div></div><button class="b sm" id="knTo">Open</button><button class="b sm" id="knTu">Unlink</button></div>` : `<div class="kn-row"><select id="knTs"><option value="">Pick an existing topic to point at…</option>${topics.map((t) => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')}</select><button class="b sm" id="knTl">Link</button></div>`}</div>
+<div class="kn-sec"><h3>Links & resources (YouTube, Instagram, articles, anything)</h3>
+ ${x.links.map((l, i) => `<div style="margin-bottom:10px"><div class="kn-row"><input data-ll="${i}" value="${esc(l.label)}" placeholder="label (optional)"><input data-lu="${i}" value="${esc(l.url)}" placeholder="https://"><button class="b sm" data-ld="${i}">✕</button></div>${pvCard(l.url, l.label)}</div>`).join('') || '<div style="color:var(--fg-3);margin-bottom:6px">None yet</div>'}
+ <div class="kn-row"><input id="knLn" placeholder="Paste a YouTube / Instagram / any link…"><button class="b pri" id="knLa">Add</button></div></div>
+<div class="kn-sec"><h3>Relationships (labelled cross-links)</h3><div style="color:var(--fg-3);font-size:12px;margin-bottom:4px">This item → others (edit the label inline)</div>
+ ${x.rels.map((r, i) => `<div class="kn-rel"><input data-rl="${i}" list="knDl" value="${esc(r.label)}"><a data-go="${esc(r.to)}">→ ${esc(get(r.to) ? get(r.to).title : '(not synced yet)')}</a><button class="b sm" data-rd="${i}">✕</button></div>`).join('') || '<div style="color:var(--fg-3);margin-bottom:6px">none</div>'}
+ <div style="color:var(--fg-3);font-size:12px;margin:8px 0 4px">Others → this item</div><div>${inc.map((r) => `<span class="kn-chip in" data-go="${esc(r.from)}">${esc(get(r.from).title)} <span class="rl">${esc(r.label)}</span> → this</span>`).join('') || '<span style="color:var(--fg-3)">none</span>'}</div>
+ <div class="kn-row" style="margin-top:8px"><select id="knRt">${Core.flat(A.items).filter((o) => o.id !== x.id).map((o) => `<option value="${esc(o.id)}">${esc(o.title)}</option>`).join('')}</select><input id="knRl" list="knDl" placeholder="label e.g. see also"><datalist id="knDl">${labels.map((l) => `<option value="${esc(l)}">`).join('')}</datalist></div>
+ <div class="kn-row"><label style="flex:1;font-size:12px;color:var(--fg-3)"><input type="checkbox" id="knRm"> also link back (mutual)</label><button class="b pri" id="knRa">Add relationship</button></div></div>
+<div class="kn-sec"><h3>Children (${kids(x.id).length})</h3>${kids(x.id).map((k) => `<span class="kn-chip" data-go="${esc(k.id)}"><span class="kn-dot" style="background:${COL[k.type]}"></span>${esc(k.title)}</span>`).join('') || '<span style="color:var(--fg-3)">none</span>'}</div>`;
+    const live = (sel, fn) => $(sel).addEventListener('input', (e) => { fn(e.target.value); });
+    live('#knT', (v) => { edit(x.id, { title: v.slice(0, 300) || 'Untitled' }, { burst: true }); drawTree(); relabel(); });
+    live('#knN', (v) => edit(x.id, { notes: v }, { burst: true }));
+    $('#knN').addEventListener('change', () => drawItem(true));
+    live('#knTg', (v) => edit(x.id, { meta: { ...get(x.id).meta, tags: v.split(',').map((s) => s.trim()).filter(Boolean) } }, { burst: true }));
+    $('#knPr').oninput = (e) => { $('#knPv').textContent = e.target.value; edit(x.id, { meta: { ...get(x.id).meta, progress: +e.target.value } }, { burst: true }); };
+    $('#knTy').onchange = (e) => { edit(x.id, { type: e.target.value }); drawAll(); };
+    $('#knSt').onchange = (e) => edit(x.id, { meta: { ...get(x.id).meta, status: e.target.value } });
+    $('#knP').onchange = (e) => moveTo(x.id, e.target.value || null);
+    $('#knStar').onclick = () => { edit(x.id, { meta: { ...get(x.id).meta, pinned: !get(x.id).meta.pinned } }); drawAll(); };
+    $('#knRev').onclick = () => { edit(x.id, { meta: { ...get(x.id).meta, reviewed: Date.now() } }); toast('Marked reviewed'); drawAll(); };
+    $$('[data-ns]', p).forEach((b) => b.onclick = () => { edit(x.id, { links: [...get(x.id).links, { label: '', url: nlinks[+b.dataset.ns] }] }); drawAll(); toast('Saved to links'); });
+    $$('[data-ll]', p).forEach((i) => i.oninput = (e) => { const l = get(x.id).links.map((q, n) => (n === +i.dataset.ll ? { ...q, label: e.target.value } : q)); edit(x.id, { links: l }, { burst: true }); });
+    $$('[data-lu]', p).forEach((i) => i.onchange = (e) => { const u = e.target.value.trim(); if (!Core.isUrl(u)) return toast('That is not a web link (needs http:// or https://)'); edit(x.id, { links: get(x.id).links.map((q, n) => (n === +i.dataset.lu ? { ...q, url: u } : q)) }); drawAll(); });
+    $$('[data-ld]', p).forEach((b) => b.onclick = () => { edit(x.id, { links: get(x.id).links.filter((_, n) => n !== +b.dataset.ld) }); drawAll(); });
+    const addLink = () => { let u = $('#knLn').value.trim(); if (!u) return; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; if (!Core.isUrl(u)) return toast('That does not look like a link'); edit(x.id, { links: [...get(x.id).links, { label: '', url: u }] }); drawAll(); toast('Link added'); };
+    $('#knLa').onclick = addLink; $('#knLn').onkeydown = (e) => { if (e.key === 'Enter') addLink(); };
+    $$('[data-rl]', p).forEach((i) => i.oninput = (e) => { edit(x.id, { rels: get(x.id).rels.map((r, n) => (n === +i.dataset.rl ? { ...r, label: e.target.value.slice(0, 80) } : r)) }, { burst: true }); relabelEdges(); });
+    $$('[data-rd]', p).forEach((b) => b.onclick = () => { edit(x.id, { rels: get(x.id).rels.filter((_, n) => n !== +b.dataset.rd) }); drawAll(); });
+    $('#knRa').onclick = () => { try { const pp = Core.addRelation(A.items, x.id, $('#knRt').value, $('#knRl').value, { mutual: $('#knRm').checked }); if (!pp.length) return toast('Already linked'); editMany(pp, 'link'); drawAll(); } catch (e) { toast(e.message); } };
+    $$('[data-go]', p).forEach((e) => e.onclick = () => select(e.dataset.go, true));
+    $('#knChild').onclick = () => addItem(x.id);
+    $('#knDel').onclick = () => { const n = kids(x.id).length; if (!confirm(`Delete "${x.title}"?${n ? `\n${n} child item(s) will move up one level.` : ''}\nCross-links to it are removed. You can Undo.`)) return; remove(x.id); drawAll(); toast('Deleted — ↶ to undo'); };
+    if (topic) { $('#knTo').onclick = () => window.LGBrain && window.LGBrain.open && window.LGBrain.open(x.topicRef); $('#knTu').onclick = () => { edit(x.id, { topicRef: null }); drawItem(true); }; }
+    else if ($('#knTl')) $('#knTl').onclick = () => { const v = $('#knTs').value; if (v) { edit(x.id, { topicRef: v }); drawItem(true); } };
+  }
+  function addItem(parent, fields = {}) {
+    const it = create({ title: 'New item', type: 'topic', parent: parent || null, order: kids(parent || null).length, ...fields });
+    if (parent) { A.collapsed[parent] = false; LS.set('knCollapsed', A.collapsed); }
+    closeSearch(); $('#knQ').value = ''; A.q = ''; A.sel = it.id; drawAll(); if (narrow()) pane('item'); setTimeout(() => { const f = $('#knT'); f && f.select(); }, 60); return it;
+  }
+
+  /* ------------------------------------------------------------------ 2D graph (SVG force layout) */
+  const NS = 'http://www.w3.org/2000/svg'; const G = { nodes: [], by: {}, edges: [], nEls: [], eEls: [], v: { x: 0, y: 0, k: 1 }, raf: 0, alpha: 0, moved: false };
+  const svgEl = (n, a = {}, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p && p.append(e); return e; };
+  function visible() { if (!A.focus || !A.sel || !get(A.sel)) return null; const v = new Set([A.sel]), x = get(A.sel); x.rels.forEach((r) => v.add(r.to)); Core.incoming(A.items, x.id).forEach((r) => v.add(r.from)); if (x.parent) v.add(x.parent); kids(x.id).forEach((k) => v.add(k.id)); return v; }
+  function edgesFor(items, byId) { const out = []; items.forEach((x) => { if (x.parent && byId[x.parent]) out.push({ a: x.parent, b: x.id, t: 'h' }); x.rels.forEach((r) => { if (byId[r.to]) out.push({ a: x.id, b: r.to, t: 'x', l: r.label }); }); return 0; }); return out; }
+  function drawGraph(reheat = true) {
+    if (A.view !== '2d') return; const svg = $('#knSvg'); const vs = visible(); const items = A.items.filter((x) => !vs || vs.has(x.id));
+    const old = G.by; G.by = {};
+    G.nodes = items.map((x) => { const n = old[x.id] || { x: (Math.random() - .5) * 300, y: (Math.random() - .5) * 300, vx: 0, vy: 0 }; n.id = x.id; G.by[x.id] = n; return n; });
+    G.edges = edgesFor(items, G.by);
+    svg.innerHTML = `<defs><marker id="knAr" viewBox="0 0 10 10" refX="22" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c58cff"/></marker></defs>`;
+    const gv = svgEl('g', {}, svg); G.gv = gv;
+    G.eEls = G.edges.map((e) => { const g = svgEl('g', {}, gv); const ln = svgEl('line', e.t === 'h' ? { stroke: '#3d6a99', 'stroke-width': 1.6 } : { stroke: '#c58cff', 'stroke-width': 1.4, 'stroke-dasharray': '5 4', 'marker-end': 'url(#knAr)' }, g); const tx = e.t === 'x' && A.lbl ? svgEl('text', { fill: '#e0c4ff', 'font-size': 10, 'text-anchor': 'middle', 'paint-order': 'stroke', stroke: '#02060f', 'stroke-width': 3 }, g) : null; if (tx) tx.textContent = e.l; return { ln, tx, e }; });
+    G.nEls = G.nodes.map((n) => { const x = get(n.id); const g = svgEl('g', { style: 'cursor:pointer' }, gv); const r = x.parent ? 8 + Math.min(6, kids(x.id).length * 1.5) : 14;
+      svgEl('circle', { r, fill: COL[x.type], stroke: n.id === A.sel ? '#fff' : '#02060f', 'stroke-width': n.id === A.sel ? 3 : 1.5 }, g);
+      const t = svgEl('text', { y: r + 12, 'text-anchor': 'middle', fill: '#E6F4FF', 'font-size': 11, 'paint-order': 'stroke', stroke: '#02060f', 'stroke-width': 3 }, g); t.textContent = x.title.slice(0, 26);
+      g.addEventListener('pointerdown', (ev) => nodeDown(ev, n));
+      g.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse' && !G.drag) showHc(n.id, ev.clientX, ev.clientY); });
+      g.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !G.drag) showHc(n.id, ev.clientX, ev.clientY); });
+      g.addEventListener('pointerleave', hideHc); return { g, n }; });
+    legend(); if (reheat) { G.alpha = 1; loop(); } else paint();
+  }
+  function relabel() { if (A.view === '2d') G.nEls.forEach(({ g, n }) => { const x = get(n.id); if (x) g.querySelector('text').textContent = x.title.slice(0, 26); }); }
+  function relabelEdges() { if (A.view !== '2d') return; G.eEls.forEach(({ tx, e }) => { if (tx && e.t === 'x') { const a = get(e.a), r = a && a.rels.find((q) => q.to === e.b); if (r) tx.textContent = r.label; } }); }
+  function legend() { $('#knLeg').innerHTML = Object.entries(TYPE_NAME).map(([k, v]) => `<span><i style="background:${COL[k]}"></i>${v}</span>`).join('') + '<span>— hierarchy</span><span style="color:#c58cff">- - → labelled link</span>'; }
+  function tick() { const N = G.nodes, a = G.alpha;
+    for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) { let dx = N[j].x - N[i].x, dy = N[j].y - N[i].y; const d2 = dx * dx + dy * dy + .01, d = Math.sqrt(d2), f = 6000 / d2 * a; dx /= d; dy /= d; N[i].vx -= dx * f; N[i].vy -= dy * f; N[j].vx += dx * f; N[j].vy += dy * f; }
+    G.edges.forEach((e) => { const A_ = G.by[e.a], B = G.by[e.b]; let dx = B.x - A_.x, dy = B.y - A_.y; const d = Math.sqrt(dx * dx + dy * dy) + .01, L = e.t === 'h' ? 85 : 160, f = (d - L) * (e.t === 'h' ? .06 : .015) * a; dx /= d; dy /= d; A_.vx += dx * f; A_.vy += dy * f; B.vx -= dx * f; B.vy -= dy * f; });
+    N.forEach((n) => { n.vx -= n.x * .004 * a; n.vy -= n.y * .004 * a; if (n.fx != null) { n.x = n.fx; n.y = n.fy; n.vx = n.vy = 0; } n.x += n.vx; n.y += n.vy; n.vx *= .6; n.vy *= .6; }); G.alpha *= .985; }
+  function loop() { cancelAnimationFrame(G.raf); const step = () => { if (A.view !== '2d') return; tick(); paint(); if (G.alpha > .02 || G.drag) G.raf = requestAnimationFrame(step); else if (!G.moved) fit(); }; G.raf = requestAnimationFrame(step); }
+  function paint() { if (!G.gv) return; const v = G.v; G.gv.setAttribute('transform', `translate(${v.x},${v.y}) scale(${v.k})`); G.nEls.forEach(({ g, n }) => g.setAttribute('transform', `translate(${n.x},${n.y})`)); G.eEls.forEach(({ ln, tx, e }) => { const a = G.by[e.a], b = G.by[e.b]; ln.setAttribute('x1', a.x); ln.setAttribute('y1', a.y); ln.setAttribute('x2', b.x); ln.setAttribute('y2', b.y); if (tx) { tx.setAttribute('x', (a.x + b.x) / 2); tx.setAttribute('y', (a.y + b.y) / 2 - 3); } }); }
+  function fit() { if (A.view !== '2d') return; const svg = $('#knSvg'); const W = svg.clientWidth, H = svg.clientHeight; if (!W || !G.nodes.length) return; G.moved = false; const xs = G.nodes.map((n) => n.x), ys = G.nodes.map((n) => n.y); const x0 = Math.min(...xs) - 50, x1 = Math.max(...xs) + 50, y0 = Math.min(...ys) - 50, y1 = Math.max(...ys) + 60; const k = Math.min(W / (x1 - x0), H / (y1 - y0), 1.6); G.v = { k, x: W / 2 - k * (x0 + x1) / 2, y: H / 2 - k * (y0 + y1) / 2 }; paint(); }
+  const spt = (ev) => { const r = $('#knSvg').getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
+  function nodeDown(ev, n) { ev.stopPropagation(); const s = spt(ev); let moved = false; n.fx = n.x; n.fy = n.y; G.drag = n; G.alpha = Math.max(G.alpha, .3); loop();
+    const mv = (e) => { const p = spt(e); if (Math.hypot(p.x - s.x, p.y - s.y) > 4) moved = true; n.fx = (p.x - G.v.x) / G.v.k; n.fy = (p.y - G.v.y) / G.v.k; G.alpha = Math.max(G.alpha, .3); G.moved = true; };
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); n.fx = null; G.drag = null; if (!moved) nodeSelected(n.id); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); }
+  function nodeSelected(id) { A.sel = id; drawTree(); drawItem(true); if (narrow()) showHc(id, 0, 0, true); if (A.view === '2d') { if (A.focus) drawGraph(true); else glow(); } }
+  function glow() { G.nEls.forEach(({ g, n }) => { const c = g.querySelector('circle'); c.setAttribute('stroke', n.id === A.sel ? '#fff' : '#02060f'); c.setAttribute('stroke-width', n.id === A.sel ? 3 : 1.5); }); }
+  function wirePanZoom() { const svg = $('#knSvg'); const ptrs = new Map();
+    svg.addEventListener('pointerdown', (e) => { ptrs.set(e.pointerId, spt(e)); svg.setPointerCapture(e.pointerId); });
+    svg.addEventListener('pointermove', (e) => { if (!ptrs.has(e.pointerId)) return; const prev = ptrs.get(e.pointerId), cur = spt(e); G.moved = true; if (ptrs.size === 1) { G.v.x += cur.x - prev.x; G.v.y += cur.y - prev.y; } else if (ptrs.size === 2) { const o = [...ptrs.entries()].find(([id]) => id !== e.pointerId)[1]; const d0 = Math.hypot(prev.x - o.x, prev.y - o.y), d1 = Math.hypot(cur.x - o.x, cur.y - o.y); if (d0 > 0) zoomAt((cur.x + o.x) / 2, (cur.y + o.y) / 2, d1 / d0); } ptrs.set(e.pointerId, cur); paint(); });
+    const end = (e) => ptrs.delete(e.pointerId); svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+    svg.addEventListener('wheel', (e) => { e.preventDefault(); const p = spt(e); G.moved = true; zoomAt(p.x, p.y, e.deltaY < 0 ? 1.12 : .89); paint(); }, { passive: false });
+    function zoomAt(x, y, f) { const v = G.v; const k = Math.max(.2, Math.min(4, v.k * f)); f = k / v.k; v.x = x - (x - v.x) * f; v.y = y - (y - v.y) * f; v.k = k; } }
+
+  /* ------------------------------------------------------------------ 3D graph (own renderer, no libraries) */
+  const ui = Object.assign({ speed: 1, dir: 1, fx: true, auto: true }, LS.get('knUi', {}));
+  const T = { nodes: [], by: {}, edges: [], rx: -.35, ry: .6, k: 1, alpha: 1, raf: 0, drag: false, v: 0, hover: null,
+    stars: Array.from({ length: 240 }, () => { const u = Math.random() * 6.283, v = Math.acos(2 * Math.random() - 1); return { x: Math.sin(v) * Math.cos(u), y: Math.sin(v) * Math.sin(u), z: Math.cos(v), tw: Math.random() * 6.28, s: Math.random() }; }) };
+  const saveUi = () => LS.set('knUi', ui);
+  function mix(hex, k) { const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255; const t = k < 0 ? 0 : 255, a = Math.abs(k); r = Math.round(r + (t - r) * a); g = Math.round(g + (t - g) * a); b = Math.round(b + (t - b) * a); return `rgb(${r},${g},${b})`; }
+  function build3d() { const vs = visible(); const items = A.items.filter((x) => !vs || vs.has(x.id)); const old = T.by; T.by = {};
+    T.nodes = items.map((x) => { const n = old[x.id] || (() => { const u = Math.random() * 6.283, v = Math.acos(2 * Math.random() - 1), r = 140; return { x: r * Math.sin(v) * Math.cos(u), y: r * Math.sin(v) * Math.sin(u), z: r * Math.cos(v), vx: 0, vy: 0, vz: 0 }; })(); n.id = x.id; T.by[x.id] = n; return n; });
+    T.edges = edgesFor(items, T.by); T.alpha = 1; }
+  function tick3() { const N = T.nodes, a = T.alpha;
+    for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) { let dx = N[j].x - N[i].x, dy = N[j].y - N[i].y, dz = N[j].z - N[i].z; const d2 = dx * dx + dy * dy + dz * dz + .01, d = Math.sqrt(d2), f = 9000 / d2 * a; dx /= d; dy /= d; dz /= d; N[i].vx -= dx * f; N[i].vy -= dy * f; N[i].vz -= dz * f; N[j].vx += dx * f; N[j].vy += dy * f; N[j].vz += dz * f; }
+    T.edges.forEach((e) => { const p = T.by[e.a], q = T.by[e.b]; let dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z; const d = Math.sqrt(dx * dx + dy * dy + dz * dz) + .01, L = e.t === 'h' ? 80 : 150, f = (d - L) * (e.t === 'h' ? .06 : .015) * a; dx /= d; dy /= d; dz /= d; p.vx += dx * f; p.vy += dy * f; p.vz += dz * f; q.vx -= dx * f; q.vy -= dy * f; q.vz -= dz * f; });
+    N.forEach((n) => { n.vx -= n.x * .006 * a; n.vy -= n.y * .006 * a; n.vz -= n.z * .006 * a; n.x += n.vx; n.y += n.vy; n.z += n.vz; n.vx *= .6; n.vy *= .6; n.vz *= .6; }); T.alpha *= .988; }
+  function draw3(t) { const c = $('#knCv'); if (!c) return; const W = c.clientWidth, H = c.clientHeight; if (!W || A.view !== '3d' || S.tab !== 'atlas') { T.raf = 0; return; }
+    const dpr = devicePixelRatio || 1; if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+    const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); t = t || 0;
+    if (T.alpha > .02) tick3();
+    const target = (ui.auto && !T.drag && !T.hover) ? .004 * ui.speed * ui.dir : 0; T.v += (target - T.v) * .06; T.ry += T.v;
+    let R = 1; T.nodes.forEach((n) => { R = Math.max(R, Math.hypot(n.x, n.y, n.z)); });
+    const base = Math.min(W, H) * .42 / R * T.k, F = R * 3; const cy = Math.cos(T.ry), sy = Math.sin(T.ry), cx = Math.cos(T.rx), sx = Math.sin(T.rx);
+    const rot = (x, y, z) => { const x1 = x * cy + z * sy, z1 = -x * sy + z * cy; return [x1, y * cx - z1 * sx, y * sx + z1 * cx]; };
+    const fx = ui.fx, gl = fx && T.nodes.length <= 150;
+    if (fx) { ctx.fillStyle = '#fff'; T.stars.forEach((s) => { const [a, b] = rot(s.x * R * 1.7, s.y * R * 1.7, s.z * R * 1.7); ctx.globalAlpha = .15 + .55 * Math.abs(Math.sin(t / 800 + s.tw)); ctx.fillRect(W / 2 + a * base * .8, H / 2 + b * base * .8, .8 + s.s * 1.3, .8 + s.s * 1.3); });
+      ctx.globalAlpha = .14; ctx.strokeStyle = '#8fa6ff'; ctx.lineWidth = 1;
+      [[1.3, 0], [1.15, 1]].forEach(([rr, tilt]) => { ctx.beginPath(); for (let i = 0; i <= 72; i++) { const g = i / 72 * 6.283; let X = Math.cos(g) * R * rr, Y = 0, Z = Math.sin(g) * R * rr; if (tilt) { Y = Z * .5; Z = Z * .866; } const [a, b, d] = rot(X, Y, Z), p = F / (F + d); ctx.lineTo(W / 2 + a * base * p, H / 2 + b * base * p); } ctx.stroke(); }); }
+    T.nodes.forEach((n) => { const [x1, y2, z2] = rot(n.x, n.y, n.z), p = F / (F + z2); n.p = { x: W / 2 + x1 * base * p, y: H / 2 + y2 * base * p, z: z2, s: p, near: 1 - Math.max(0, Math.min(1, (z2 + R) / (2 * R))) }; });
+    ctx.textAlign = 'center';
+    T.edges.forEach((e, i) => { const a = T.by[e.a].p, b = T.by[e.b].p, ta = get(e.a), tb = get(e.b); if (!ta || !tb) return; const hot = e.a === A.sel || e.b === A.sel || e.a === T.hover || e.b === T.hover, nr = (a.near + b.near) / 2;
+      ctx.globalAlpha = hot ? 1 : .18 + .55 * nr; ctx.lineWidth = (hot ? 2.6 : 1.4) * (a.s + b.s) / 2;
+      if (e.t === 'h') { const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y); g.addColorStop(0, COL[ta.type]); g.addColorStop(1, COL[tb.type]); ctx.strokeStyle = g; ctx.setLineDash([]); } else { ctx.strokeStyle = '#d6a8ff'; ctx.setLineDash([6, 4]); }
+      if (gl) { ctx.shadowBlur = hot ? 14 : 5; ctx.shadowColor = e.t === 'h' ? COL[ta.type] : '#c58cff'; }
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]); ctx.shadowBlur = 0;
+      if (fx && e.t === 'x') for (let k = 0; k < 2; k++) { const u = (t * .00035 + i * .37 + k * .5) % 1; ctx.globalAlpha = Math.min(1, .9 * (hot ? 1 : nr + .2)); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, 2 * (a.s + b.s) / 2 + .5, 0, 6.283); ctx.fill(); }
+      if (e.t === 'x' && A.lbl && (nr > .65 || hot)) { ctx.font = '10px system-ui'; ctx.globalAlpha = hot ? 1 : nr; ctx.lineWidth = 3; ctx.strokeStyle = '#02060f'; ctx.strokeText(e.l, (a.x + b.x) / 2, (a.y + b.y) / 2 - 3); ctx.fillStyle = '#ecd5ff'; ctx.fillText(e.l, (a.x + b.x) / 2, (a.y + b.y) / 2 - 3); } });
+    [...T.nodes].sort((p, q) => q.p.z - p.z).forEach((n) => { const x = get(n.id); if (!x) return; const hov = n.id === T.hover, sel = n.id === A.sel, col = COL[x.type];
+      const r = (x.parent ? 7 : 11) * n.p.s * Math.max(.8, Math.min(1.6, T.k)) * Math.max(.8, base / 1.2) * (hov ? 1.3 : 1); n.p.r = r; ctx.globalAlpha = .45 + .55 * n.p.near;
+      if (gl) { ctx.shadowColor = col; ctx.shadowBlur = hov || sel ? 32 : 14; }
+      const g = ctx.createRadialGradient(n.p.x - r * .35, n.p.y - r * .35, r * .1, n.p.x, n.p.y, r); g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(.3, mix(col, .25)); g.addColorStop(1, mix(col, -.5));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(n.p.x, n.p.y, r, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
+      if (r > 5) { const pr = x.meta.progress / 100; ctx.lineWidth = Math.max(1.5, r * .18); ctx.strokeStyle = '#ffffff22'; ctx.beginPath(); ctx.arc(n.p.x, n.p.y, r + 3.5, 0, 6.283); ctx.stroke(); if (pr > 0) { ctx.strokeStyle = mix(col, .4); ctx.beginPath(); ctx.arc(n.p.x, n.p.y, r + 3.5, -1.5708, -1.5708 + pr * 6.283); ctx.stroke(); } }
+      if (sel || hov) { const pul = sel ? 3 * Math.sin(t / 250) : 0; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.globalAlpha = sel ? .9 : .6; ctx.beginPath(); ctx.arc(n.p.x, n.p.y, r + 8 + pul, 0, 6.283); ctx.stroke(); }
+      ctx.globalAlpha = Math.min(1, .5 + n.p.near);
+      if (x.meta.pinned) { ctx.fillStyle = '#FFB547'; ctx.font = `${Math.round(r * 1.1 + 4)}px system-ui`; ctx.fillText('★', n.p.x + r + 4, n.p.y - r); }
+      if (n.p.near > .5 || sel || hov) { ctx.font = `${Math.round(9 + 3 * n.p.s)}px system-ui`; ctx.globalAlpha = Math.min(1, .3 + n.p.near * 1.2); const lab = x.title.slice(0, 24); ctx.lineWidth = 3; ctx.strokeStyle = '#02060f'; ctx.strokeText(lab, n.p.x, n.p.y + r + 15); ctx.fillStyle = '#E6F4FF'; ctx.fillText(lab, n.p.x, n.p.y + r + 15); } });
+    ctx.globalAlpha = 1; T.raf = requestAnimationFrame(draw3); }
+  function start3() { cancelAnimationFrame(T.raf); T.raf = requestAnimationFrame(draw3); }
+  function wire3() { const c = $('#knCv'); const P = new Map(); let moved = 0;
+    const pick = (e) => { const r = c.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top; let best = null, bz = 1e9; T.nodes.forEach((n) => { if (n.p && Math.hypot(n.p.x - px, n.p.y - py) < (n.p.r || 8) + 10 && n.p.z < bz) { best = n; bz = n.p.z; } }); return best; };
+    c.addEventListener('pointerdown', (e) => { P.set(e.pointerId, { x: e.clientX, y: e.clientY }); c.setPointerCapture(e.pointerId); if (P.size === 1) moved = 0; T.drag = true; hideHc(); });
+    c.addEventListener('pointermove', (e) => { const pr = P.get(e.pointerId);
+      if (!pr) { if (e.pointerType === 'mouse') { const b = pick(e); if (b) { showHc(b.id, e.clientX, e.clientY); c.style.cursor = 'pointer'; } else { if (T.hover) hideHc(); c.style.cursor = 'grab'; } } return; }
+      const cur = { x: e.clientX, y: e.clientY };
+      if (P.size === 1) { const dx = cur.x - pr.x, dy = cur.y - pr.y; moved += Math.abs(dx) + Math.abs(dy); T.ry += dx * .008; T.rx = Math.max(-1.5, Math.min(1.5, T.rx - dy * .008)); }
+      else if (P.size === 2) { const o = [...P.entries()].find(([id]) => id !== e.pointerId)[1]; const d0 = Math.hypot(pr.x - o.x, pr.y - o.y), d1 = Math.hypot(cur.x - o.x, cur.y - o.y); if (d0 > 0) T.k = Math.max(.4, Math.min(4, T.k * d1 / d0)); moved += 10; }
+      P.set(e.pointerId, cur); });
+    const up = (e) => { P.delete(e.pointerId); if (P.size === 0) { T.drag = false; if (moved < 6 && e.type === 'pointerup') { const b = pick(e); if (b) nodeSelected(b.id); } } };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideHc(); });
+    c.addEventListener('wheel', (e) => { e.preventDefault(); T.k = Math.max(.4, Math.min(4, T.k * (e.deltaY < 0 ? 1.1 : .9))); }, { passive: false }); }
+
+  /* ------------------------------------------------------------------ hover / pinned cards */
+  function hcHtml(id, pin) { const x = get(id); if (!x) return ''; let th = ''; for (const l of x.links) { const t = thumbOf(l.url); if (t) { th = t; break; } }
+    const rel = [...x.rels.map((r) => `<b>${esc(r.label)}</b> → ${esc(get(r.to) ? get(r.to).title : '?')}`), ...Core.incoming(A.items, id).map((r) => `${esc(get(r.from).title)} → <b>${esc(r.label)}</b> this`)];
+    return `${th ? `<img src="${esc(th)}" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<div class="kn-hb"><div style="font-size:12px;color:var(--fg-3);display:flex;gap:6px;align-items:center"><span class="kn-dot" style="background:${COL[x.type]}"></span>${TYPE_NAME[x.type]} · ${esc(x.meta.status)}${x.meta.pinned ? ' · ★' : ''}${isDue(x) ? ' · 🔁 due' : ''}</div><h4>${esc(x.title)}</h4><small>${esc(Core.pathOf(A.items, id).slice(0, -1).map((a) => a.title).join(' › ') || 'top level')}</small>${x.notes ? `<p>${esc(x.notes)}</p>` : ''}<div class="kn-bar2" style="--tc:${COL[x.type]}"><i style="width:${x.meta.progress}%"></i></div><div>${x.meta.tags.map((t) => `<span class="kn-tag">#${esc(t)}</span>`).join('')}</div>${rel.length ? `<div class="hr">${rel.slice(0, 4).map((r) => `<div>${r}</div>`).join('')}${rel.length > 4 ? `<div>+${rel.length - 4} more</div>` : ''}</div>` : ''}<small>🔗 ${x.links.length} link(s) · ⇄ ${rel.length} relationship(s)</small>${pin ? '<div class="kn-row" style="margin-top:8px"><button class="b pri" id="knHo" style="flex:1">Open</button><button class="b" id="knHx">✕</button></div>' : ''}</div>`; }
+  function showHc(id, x, y, pin) { const it = get(id); if (!it) return; const h = $('#knHc'); if (!h) return;
+    if (h.dataset.id !== id || h.dataset.pin !== String(!!pin) || h.style.display !== 'block') { h.innerHTML = hcHtml(id, pin); h.dataset.id = id; h.dataset.pin = String(!!pin); }
+    h.style.setProperty('--tc', COL[it.type]); h.classList.toggle('pin', !!pin); h.style.display = 'block';
+    if (pin) { h.style.left = ''; h.style.top = ''; T.hover = id; $('#knHo').onclick = () => { hideHc(); pane('item'); }; $('#knHx').onclick = hideHc; }
+    else { const w = 270, hh = h.offsetHeight; let L = x + 18, Tp = y + 18; if (L + w > innerWidth - 8) L = x - w - 18; if (Tp + hh > innerHeight - 8) Tp = innerHeight - hh - 8; h.style.left = Math.max(8, L) + 'px'; h.style.top = Math.max(8, Tp) + 'px'; T.hover = id; } }
+  function hideHc() { const h = $('#knHc'); if (!h) return; h.style.display = 'none'; h.dataset.id = ''; T.hover = null; }
+
+  /* ------------------------------------------------------------------ cards */
+  function cardFilter(x) { const f = A.cardType; if (f === 'all') return true; if (f === 'pinned') return x.meta.pinned; if (f === 'due') return isDue(x); if (f === 'inbox') { const ib = A.items.find((i) => i.meta.inbox); return !!ib && (x.id === ib.id || x.parent === ib.id); } return x.type === f; }
+  function drawCards() { const c = $('#knCards'); if (!c) return; const keep = c.scrollTop; let list = A.cardSort === 'tree' ? Core.flat(A.items) : [...A.items]; list = list.filter(cardFilter);
+    if (A.cardSort === 'links') list.sort((a, b) => Core.relationCount(A.items, b.id) - Core.relationCount(A.items, a.id)); else if (A.cardSort === 'progress') list.sort((a, b) => b.meta.progress - a.meta.progress); else if (A.cardSort === 'title') list.sort((a, b) => a.title.localeCompare(b.title)); else if (A.cardSort === 'recent') list.sort((a, b) => dt(b.updated) - dt(a.updated));
+    const chip = (v, l) => `<button class="b kn-chp ${A.cardType === v ? 'on' : ''}" data-ct="${v}">${l}</button>`;
+    c.innerHTML = `<div class="kn-cbar">${chip('all', 'All (' + A.items.length + ')')}${chip('pinned', '★ Pinned')}${chip('inbox', '📥 Inbox')}${chip('due', '🔁 Due (' + A.items.filter(isDue).length + ')')}${Core.TYPES.map((k) => chip(k, `<span class="kn-dot" style="background:${COL[k]}"></span> ${TYPE_NAME[k]}`)).join('')}<select id="knCs" style="margin-left:auto"><option value="tree">Sort: tree order</option><option value="recent">Recently edited</option><option value="links">Most linked</option><option value="progress">Progress</option><option value="title">Title</option></select></div>
+<div class="kn-grid">${list.map((x) => { let th = '', badge = ''; for (const l of x.links) { const t = thumbOf(l.url); if (t) { th = t; const k = Core.linkKind(l.url); if (k.kind !== 'web') badge = k.name; break; } }
+      const rel = [...x.rels.map((r) => ({ id: r.to, label: r.label, out: 1 })), ...Core.incoming(A.items, x.id).map((r) => ({ id: r.from, label: r.label }))].filter((r) => get(r.id));
+      return `<div class="kn-card ${A.sel === x.id ? 'sel' : ''}" data-id="${esc(x.id)}" style="--tc:${COL[x.type]}">${th ? `<div class="kn-cth"><img src="${esc(th)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.remove()">${badge ? `<span style="position:absolute;right:6px;bottom:6px;background:#000a;color:#fff;border-radius:10px;padding:0 7px;font-size:11px">${esc(badge)}</span>` : ''}</div>` : ''}<div class="kn-cb"><small>${TYPE_NAME[x.type]} · ${esc(Core.pathOf(A.items, x.id).slice(0, -1).map((a) => a.title).join(' › ') || 'top level')}</small><h4>${esc(x.title)}</h4>${x.notes ? `<p>${esc(x.notes)}</p>` : ''}<div>${x.meta.tags.map((t) => `<span class="kn-tag">#${esc(t)}</span>`).join('')}${x.links.length ? `<span class="kn-tag">🔗 ${x.links.length}</span>` : ''}<span class="kn-tag">${esc(x.meta.status)}</span>${x.meta.pinned ? '<span class="kn-tag" style="color:var(--warn)">★</span>' : ''}${isDue(x) ? '<span class="kn-tag" style="color:var(--warn)">🔁 due</span>' : ''}</div><div class="kn-bar2"><i style="width:${x.meta.progress}%"></i></div><div>${rel.slice(0, 3).map((r) => `<span class="kn-mini" data-go="${esc(r.id)}">${r.out ? '' : '← '}<b>${esc(r.label)}</b>${r.out ? ' →' : ''} ${esc(get(r.id).title.slice(0, 18))}</span>`).join('')}${rel.length > 3 ? `<span class="kn-mini">+${rel.length - 3} more</span>` : ''}</div></div></div>`; }).join('')}<div class="kn-card new" id="knCn">＋ New card</div></div>`;
+    $$('[data-ct]', c).forEach((b) => b.onclick = () => { A.cardType = b.dataset.ct; drawCards(); });
+    $('#knCs').value = A.cardSort; $('#knCs').onchange = (e) => { A.cardSort = e.target.value; drawCards(); };
+    $$('.kn-mini[data-go]', c).forEach((m) => m.onclick = (e) => { e.stopPropagation(); select(m.dataset.go, false); });
+    $$('.kn-card[data-id]', c).forEach((d) => d.onclick = () => select(d.dataset.id, true)); $('#knCn').onclick = () => addItem(null); c.scrollTop = keep; }
+
+  /* ------------------------------------------------------------------ search + discovery */
+  let webTimer; const closeSearch = () => $('#knSo') && $('#knSo').classList.remove('show');
+  const hl = (text, q) => { const s = esc(text); const w = Core.tokens(q).filter(Boolean); if (!w.length) return s; return s.replace(new RegExp('(' + w.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'ig'), '<mark>$1</mark>'); };
+  function onQuery() { const q = $('#knQ').value.trim(); A.q = q; if (!q) return closeSearch();
+    $('#knSo').classList.add('show'); $('#knSq').textContent = '“' + q + '”'; localSearch(q);
+    $('#knSe').innerHTML = `<h3>Look elsewhere</h3><div style="display:flex;gap:6px;flex-wrap:wrap;padding:8px 10px 12px">${[['YouTube', 'https://www.youtube.com/results?search_query='], ['Google', 'https://www.google.com/search?q='], ['arXiv', 'https://arxiv.org/search/?searchtype=all&query='], ['Instagram', 'https://www.instagram.com/explore/search/keyword/?q=']].map(([n, u]) => `<a href="${u}${encodeURIComponent(q)}" target="_blank" rel="noopener noreferrer"><button class="b sm">${n} ↗</button></a>`).join('')}</div><div style="padding:0 10px 12px;color:var(--fg-3);font-size:12px">Found a video or post you like? Paste its link into an item's “Links” and it gets a preview.</div>`;
+    clearTimeout(webTimer); if (q.length < 3) { $('#knSw').innerHTML = ''; return; }
+    $('#knSw').innerHTML = '<h3>Discover — new in this area</h3><div class="kn-empty">Searching the web…</div>'; webTimer = setTimeout(() => webSearch(q), 400); }
+  function localSearch(q) { const res = Core.search(A.items, q); A.best = res[0] ? res[0].id : null;
+    $('#knSl').innerHTML = `<h3>In your Atlas (${res.length})</h3>` + (res.length ? res.slice(0, 20).map((r) => { const x = get(r.id); return `<div class="kn-sr" data-id="${esc(x.id)}"><span class="kn-dot" style="background:${COL[x.type]}"></span> <b>${hl(x.title, q)}</b><small>${TYPE_NAME[x.type]} · ${esc(Core.pathOf(A.items, x.id).slice(0, -1).map((a) => a.title).join(' / ') || 'top level')} · ${r.titleHit ? 'title' : ''}${r.titleHit && r.noteHit ? ' + ' : ''}${r.noteHit ? 'notes' : ''} match</small>${r.snippet ? `<small>${hl(r.snippet, q)}</small>` : ''}</div>`; }).join('') : '<div class="kn-empty">Nothing yet — try the discoveries below.</div>');
+    const rel = Core.related(A.items, res.map((r) => r.id));
+    $('#knSr').innerHTML = rel.length ? '<h3>Related in your Atlas</h3>' + rel.map((r) => `<div class="kn-sr" data-id="${esc(r.id)}"><span class="kn-dot" style="background:${COL[get(r.id).type]}"></span> <b>${esc(get(r.id).title)}</b><small>${esc(r.why.slice(0, 2).join(' · '))}</small></div>`).join('') : '';
+    $$('#knSl .kn-sr,#knSr .kn-sr').forEach((e) => e.onclick = () => { closeSearch(); select(e.dataset.id, true); }); }
+  async function webSearch(q) { const my = ++A.webSeq, enc = encodeURIComponent(q);
+    const wiki = fetch(`https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${enc}&gsrlimit=5&prop=extracts%7Cpageimages&exintro=1&explaintext=1&exchars=260&piprop=thumbnail&pithumbsize=160&format=json&origin=*`).then((r) => r.json()).then((j) => Object.values((j.query && j.query.pages) || {}).sort((a, b) => a.index - b.index).map((p) => ({ src: 'Wikipedia', group: 'ref', title: p.title, desc: p.extract || '', img: p.thumbnail && p.thumbnail.source, url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(p.title.replace(/ /g, '_')), type: 'concept' })));
+    const hn = fetch(`https://hn.algolia.com/api/v1/search_by_date?query=${enc}&tags=story&hitsPerPage=6`).then((r) => r.json()).then((j) => j.hits.filter((h) => h.title).map((h) => ({ src: 'Hacker News', group: 'new', title: h.title, desc: `${h.points ?? 0} points · ${h.num_comments ?? 0} comments · ${new Date(h.created_at).toLocaleDateString()}`, url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`, type: 'resource' })));
+    const [a, b] = await Promise.allSettled([wiki, hn]); if (my !== A.webSeq) return; A.web = [...(a.value || []), ...(b.value || [])].filter((r) => Core.isUrl(r.url)); A.webErr = [a, b].filter((x) => x.status === 'rejected').length; renderWeb(); }
+  function parentOpts(sel) { return '<option value="">— top level —</option>' + Core.flat(A.items).map((o) => `<option value="${esc(o.id)}" ${o.id === sel ? 'selected' : ''}>${esc(Core.pathOf(A.items, o.id).map((a) => a.title).join(' › '))}</option>`).join(''); }
+  function renderWeb() { const have = new Set(A.items.flatMap((x) => x.links.map((l) => l.url)));
+    const row = (r, i) => `<div class="kn-wr">${r.img ? `<img src="${esc(r.img)}" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<div class="wb"><span class="kn-src">${esc(r.src)}</span><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a><small>${esc((r.desc || '').slice(0, 200))}</small>${have.has(r.url) ? '<small style="color:var(--good)">✓ already in your Atlas</small>' : `<button class="b sm pri" data-add="${i}" style="margin-top:6px">＋ Add to Atlas</button><div class="kn-add" id="knAd${i}"><select data-at="${i}">${Core.TYPES.map((k) => `<option value="${k}" ${k === r.type ? 'selected' : ''}>${TYPE_NAME[k]}</option>`).join('')}</select><select data-ap="${i}">${parentOpts(A.best)}</select><button class="b sm pri" data-ok="${i}">Add here</button></div>`}</div></div>`;
+    const grp = (g, t) => { const rs = A.web.map((r, i) => [r, i]).filter(([r]) => r.group === g); return rs.length ? `<h3>${t}</h3>` + rs.map(([r, i]) => row(r, i)).join('') : ''; };
+    const w = $('#knSw'); w.innerHTML = (grp('new', 'Discover — newest articles & discussions (Hacker News, latest first)') + grp('ref', 'Discover — reference (Wikipedia)')) || `<h3>Discover</h3><div class="kn-empty">${A.webErr ? 'Web search unavailable right now.' : 'No web results.'}</div>`;
+    $$('[data-add]', w).forEach((b) => b.onclick = () => $('#knAd' + b.dataset.add).classList.toggle('show'));
+    $$('[data-ok]', w).forEach((b) => b.onclick = () => { const i = +b.dataset.ok; const r = A.web[i]; const parent = $(`[data-ap="${i}"]`, w).value || null;
+      const it = create({ title: r.title, type: $(`[data-at="${i}"]`, w).value, parent, order: kids(parent).length, notes: (r.desc ? r.desc + '\n\n' : '') + 'Source: ' + r.src, links: [{ label: r.title, url: r.url }], meta: { status: 'idea', tags: ['discovered'] }, rels: A.best && A.best !== parent ? [{ to: A.best, label: 'discovered via search' }] : [] });
+      if (parent) { A.collapsed[parent] = false; LS.set('knCollapsed', A.collapsed); }
+      b.closest('.wb').querySelector('[data-add]').remove(); b.closest('.kn-add').outerHTML = `<small style="color:var(--good)">✓ Added under “${esc(parent && get(parent) ? get(parent).title : 'top level')}” — <a href="#" data-open="${esc(it.id)}">open</a></small>`;
+      const o = $(`[data-open="${it.id}"]`, w); if (o) o.onclick = (e) => { e.preventDefault(); closeSearch(); select(it.id, true); }; drawAll(); toast('Added to Atlas'); }); }
+
+  /* ------------------------------------------------------------------ capture, export, Notion */
+  function inbox() { let x = A.items.find((i) => i.meta.inbox); if (!x) x = create({ id: 'k-inbox', title: 'Inbox', type: 'note', notes: 'Quick-captured items land here. Triage them into the tree.', order: kids(null).length, meta: { status: 'active', tags: ['inbox'], inbox: true } }, { silent: true }); return x; }
+  function capture(text) { text = text.trim(); if (!text) return; const ib = inbox(); const us = Core.urlsIn(text); const only = us.length === 1 && text === us[0];
+    const it = create({ title: only ? Core.linkKind(text).name + ' capture' : text.split('\n')[0].slice(0, 70), type: only ? 'resource' : 'note', parent: ib.id, order: kids(ib.id).length, notes: only ? '' : text, links: only ? [{ label: '', url: text }] : [], meta: { status: 'idea', tags: ['captured'] } });
+    A.collapsed[ib.id] = false; if (only) pvFetch(text).then(() => { const t = PV[text] && PV[text].title; const cur = get(it.id); if (t && cur && cur.title.endsWith(' capture')) { edit(it.id, { title: t.slice(0, 300) }); drawAll(); } });
+    drawAll(); toast('Captured to Inbox'); }
+  function download(name, mime, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; document.body.append(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 500); }
+  const stamp = () => new Date().toISOString().slice(0, 10);
+  async function notionCall(mode, out) { out.textContent = mode === 'dry' ? 'Checking…' : 'Mirroring to Notion…';
+    try { const LG = window.LG; const tot = { create: 0, update: 0, archive: 0 }; let j = {}, r, rounds = 0;
+      do { const tok = await LG.Sync.token(); r = await fetch('/api/notion-mirror', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify({ mode }) });
+        j = await r.json().catch(() => ({})); if (!r.ok) { out.textContent = (j.error || 'HTTP ' + r.status) + (r.status === 404 ? ' — the connector only exists on the deployed site' : ''); return; }
+        for (const k of Object.keys(tot)) tot[k] += (j.counts || {})[k] || 0; rounds++; if (mode === 'sync' && j.remaining) out.textContent = `Mirroring to Notion… ${tot.create + tot.update + tot.archive} written, ${j.remaining} to go`;
+      } while (mode === 'sync' && j.remaining > 0 && rounds < 60);
+      const c = mode === 'dry' ? (j.counts || {}) : tot; out.innerHTML = `${mode === 'dry' ? 'Preview' : 'Done'}: ${c.create || 0} ${mode === 'dry' ? 'to create' : 'created'} · ${c.update || 0} ${mode === 'dry' ? 'to update' : 'updated'} · ${c.archive || 0} ${mode === 'dry' ? 'to archive' : 'archived'}${mode === 'dry' ? ` · ${(j.counts || {}).unchanged || 0} unchanged` : ''}${j.remaining ? ` · <b>${j.remaining} still to do — press again</b>` : ''}${j.url ? ` · <a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">open in Notion ↗</a>` : ''}`;
+    } catch (e) { out.textContent = e.code === 'signed_out' ? 'Sign in to cloud sync first (⚡ App → Cloud sync).' : 'Could not reach the connector: ' + e.message; } }
+  function menu() { K.openModal(`<h3>Atlas — export, backup, Notion</h3><div class="kn" style="gap:8px">
+   <button class="b" id="knJ">⬇ Full JSON backup (everything in Atlas)</button><button class="b" id="knC">⬇ CSV — Notion-ready (IDs, parents, relations)</button><button class="b" id="knM">⬇ Markdown outline</button>
+   <div style="display:flex;gap:6px"><button class="b" id="knI" style="flex:1">⬆ Import a JSON backup…</button><input type="file" id="knIf" accept=".json,application/json" style="display:none"></div>
+   <hr style="border:0;border-top:1px solid var(--line);width:100%"><b>Notion mirror</b><div style="font-size:12px;color:var(--fg-3)">One-way: Galaxy → Notion, into a separate “Galaxy Atlas (mirror)” section. Notion is never an editing source; nothing in your existing Book is changed.</div>
+   <div style="display:flex;gap:6px"><button class="b" id="knNd">Preview changes</button><button class="b pri" id="knNs">Mirror now</button></div><div id="knNo" style="font-size:12.5px;color:var(--fg-2)"></div>
+   <div style="display:flex;justify-content:flex-end"><button class="b" id="knMx">Close</button></div></div>`, () => {
+    $('#knJ').onclick = () => download(`learning-galaxy-atlas-${stamp()}.json`, 'application/json', Core.toBackup(A.items.map((i) => ({ ...dataOf(i), id: i.id, updated: i.updated }))));
+    $('#knC').onclick = () => download(`learning-galaxy-atlas-${stamp()}.csv`, 'text/csv;charset=utf-8', Core.toCSV(A.items)); $('#knM').onclick = () => download(`learning-galaxy-atlas-${stamp()}.md`, 'text/markdown;charset=utf-8', Core.toMarkdown(A.items));
+    $('#knI').onclick = () => $('#knIf').click();
+    $('#knIf').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const { items, errors } = Core.parseBackup(await f.text()); if (errors.length && !items.length) return toast('Not a valid backup: ' + errors[0]);
+      const plan = Core.mergeImport(A.items, items); const msg = `Import ${plan.create.length} new, update ${plan.update.length} (their older local versions are kept as "(previous)" copies), skip ${plan.skipped.length}${errors.length ? `, ${errors.length} unreadable` : ''}. Nothing is deleted.`;
+      if (!confirm(msg)) return; plan.create.forEach((i) => { put(COLLECTION, i.id, dataOf(i)); }); plan.keep.forEach((i) => put(COLLECTION, i.id, dataOf(i))); plan.update.forEach((i) => put(COLLECTION, i.id, dataOf(i))); K.closeModal(); toast('Imported'); };
+    $('#knNd').onclick = () => notionCall('dry', $('#knNo')); $('#knNs').onclick = () => notionCall('sync', $('#knNo')); $('#knMx').onclick = () => K.closeModal(); }); }
+  function captureModal() { K.openModal(`<h3>⚡ Quick capture → Inbox</h3><div class="kn" style="gap:8px"><textarea id="knCt" placeholder="Paste a link (YouTube, Instagram, article…) or jot a thought. Ctrl+Enter saves."></textarea><div style="display:flex;gap:6px;justify-content:flex-end"><button class="b" id="knCx">Cancel</button><button class="b pri" id="knCg">Save to Inbox</button></div><small style="color:var(--fg-3)">Lands under “Inbox” so you can triage it into the tree later.</small></div>`, () => {
+    $('#knCx').onclick = () => K.closeModal(); const go = () => { capture($('#knCt').value); K.closeModal(); }; $('#knCg').onclick = go; $('#knCt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) go(); }); }); }
+
+  /* ------------------------------------------------------------------ view switching + wiring */
+  function setView(v) { A.view = v; LS.set('knView', v); drawView(); if (v === '2d') setTimeout(fit, 80); }
+  const sigOf = () => A.items.map((x) => x.id + '|' + x.parent + '|' + x.type + '|' + x.rels.map((r) => r.to + '>' + r.label).join(',')).join(';');
+  function drawView() { A.sig = sigOf(); const st = $('#knStage'); ['2d', '3d', 'cards'].forEach((v) => st.classList.toggle('v-' + v, A.view === v)); $$('#knSeg button').forEach((b) => b.classList.toggle('on', b.dataset.v === A.view)); cancelAnimationFrame(T.raf); hideHc();
+    if (A.view === '2d') drawGraph(true); else if (A.view === '3d') { build3d(); legend(); start3(); } else drawCards(); }
+  function drawAll() { drawTree(); drawItem(); drawView(); }
+  function syncUi() { $('#knSpd').value = ui.speed; $('#knSpdV').textContent = Number(ui.speed).toFixed(1) + '×'; $('#knFx').textContent = '✨ FX: ' + (ui.fx ? 'on' : 'off'); $('#knAuto').textContent = 'Auto-rotate: ' + (ui.auto ? 'on' : 'off'); }
+  function wire() {
+    $('#knQ').addEventListener('input', onQuery); $('#knQ').addEventListener('focus', () => { if ($('#knQ').value.trim()) $('#knSo').classList.add('show'); });
+    $('#knSx').onclick = closeSearch; $('#knNew').onclick = () => addItem(null); $('#knCap').onclick = captureModal; $('#knMenu').onclick = menu; $('#knUndo').onclick = undo;
+    $$('#knSeg button').forEach((b) => b.onclick = () => setView(b.dataset.v)); $$('#knSub button').forEach((b) => b.onclick = () => pane(b.dataset.p));
+    $('#knFocus').onclick = (e) => { A.focus = !A.focus; e.target.textContent = 'Focus: ' + (A.focus ? 'selected + neighbours' : 'all'); G.moved = false; drawView(); };
+    $('#knLbl').onclick = (e) => { A.lbl = !A.lbl; e.target.textContent = 'Labels: ' + (A.lbl ? 'on' : 'off'); if (A.view === '2d') drawGraph(false); };
+    $('#knFit').onclick = fit;
+    $('#knAuto').onclick = () => { ui.auto = !ui.auto; syncUi(); saveUi(); }; $('#knSpd').oninput = (e) => { ui.speed = +e.target.value; if (ui.speed > 0) ui.auto = true; syncUi(); saveUi(); };
+    $('#knDir').onclick = () => { ui.dir *= -1; saveUi(); }; $('#knFx').onclick = () => { ui.fx = !ui.fx; syncUi(); saveUi(); };
+    wirePanZoom(); wire3(); syncUi();
+    addEventListener('keydown', (e) => { if (S.tab !== 'atlas') return; if (e.key === 'Escape') closeSearch(); if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) { e.preventDefault(); undo(); } });
+    addEventListener('resize', () => { if (S.tab === 'atlas' && A.view === '2d') setTimeout(fit, 80); });
+  }
+
+  /* ------------------------------------------------------------------ renderer (called by the app on every data change) */
+  K.renderers.push(function atlas_() {
+    if (S.tab !== 'atlas') { cancelAnimationFrame(T.raf); hideHc(); return; }
+    shell(); if (!A.built) return; refresh();
+    drawTree(); drawItem();
+    const sig = sigOf();
+    if (A.view === 'cards') drawCards();
+    else if (sig !== A.sig) { A.sig = sig; if (A.view === '2d') drawGraph(true); else { build3d(); start3(); } }
+    else if (A.view === '2d') { relabel(); relabelEdges(); }
+    else if (!T.raf) start3();
+    updUndo(); });
+  A.api = { refresh, create, edit, editMany, remove, undo, capture, select, setView, get, Core };
+  render();
+})();

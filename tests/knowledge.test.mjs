@@ -1,0 +1,233 @@
+// Knowledge system: creation, nesting, cross-links, search, editing, import/export, offline changes and sync.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+
+const K = createRequire(import.meta.url)('../app/lg-knowledge-core.js');
+
+/* ---- tiny builders ---- */
+let n = 0; const rnd = () => ((++n * 0.123456789) % 1);
+const mk = (title, extra = {}) => K.makeItem({ title, ...extra }, { rnd, now: 1000 });
+function world() {
+  const area = mk('AI Curriculum', { type: 'area' });
+  const tr = mk('Transformers', { parent: area.id, notes: 'Attention is all you need. KV cache cost.' });
+  const sa = mk('Self-attention', { parent: tr.id, type: 'concept', meta: { tags: ['llm'] } });
+  const emb = mk('Embeddings', { parent: area.id, type: 'concept', meta: { tags: ['llm'] }, notes: 'Dense vectors for retrieval' });
+  const rag = mk('RAG', { parent: area.id, notes: 'retrieval augmented generation uses embeddings' });
+  return { area, tr, sa, emb, rag, items: [area, tr, sa, emb, rag] };
+}
+const apply = (items, patches) => items.map((i) => { const p = patches.find((x) => x.id === i.id); return p ? { ...i, ...p.patch } : i; });
+
+/* ---- creation + stable ids ---- */
+test('items get stable, valid, unique ids and carry title/type/notes/links/meta', () => {
+  const a = mk('Same title'), b = mk('Same title');
+  assert.match(a.id, K.ID_RE); assert.notEqual(a.id, b.id);
+  assert.ok(a.id.startsWith('k-same-title-'));
+  const it = K.makeItem({ title: 'T', type: 'bogus', links: [{ label: 'ok', url: 'https://x.dev/a' }, { label: 'bad', url: 'javascript:alert(1)' }], meta: { progress: 900, status: 'weird', tags: [' a ', ''] } });
+  assert.equal(it.type, 'topic'); assert.equal(it.links.length, 1); assert.equal(it.meta.progress, 100); assert.equal(it.meta.status, 'idea'); assert.deepEqual(it.meta.tags, ['a']);
+  assert.throws(() => K.makeItem({ id: 'has space', title: 'x' }));
+});
+
+test('editing keeps unknown fields and a pointer to an existing topic; never invents progress', () => {
+  const it = K.normalize({ title: 'X', topicRef: 'topic-1', futureField: { a: 1 } }, 'k-x-1');
+  assert.equal(it.topicRef, 'topic-1'); assert.deepEqual(it.extra.futureField, { a: 1 });
+  assert.equal(it.meta.progress, 0);
+});
+
+/* ---- nesting ---- */
+test('one place in the hierarchy: children, path, descendants, sibling order', () => {
+  const w = world();
+  assert.deepEqual(K.childrenOf(w.items, null).map((i) => i.id), [w.area.id]);
+  assert.equal(K.childrenOf(w.items, w.area.id).length, 3);
+  assert.deepEqual(K.pathOf(w.items, w.sa.id).map((i) => i.title), ['AI Curriculum', 'Transformers', 'Self-attention']);
+  assert.deepEqual([...K.descendantIds(w.items, w.area.id)].sort(), [w.tr.id, w.sa.id, w.emb.id, w.rag.id].sort());
+});
+
+test('moving re-parents, renumbers siblings, and refuses cycles and self-parenting', () => {
+  const w = world();
+  assert.equal(K.canMove(w.items, w.tr.id, w.sa.id).ok, false, 'into own descendant');
+  assert.equal(K.canMove(w.items, w.tr.id, w.tr.id).ok, false, 'into itself');
+  assert.throws(() => K.moveItem(w.items, w.area.id, w.sa.id));
+  const moved = apply(w.items, K.moveItem(w.items, w.rag.id, w.tr.id, 0));
+  assert.equal(moved.find((i) => i.id === w.rag.id).parent, w.tr.id);
+  assert.deepEqual(K.childrenOf(moved, w.tr.id).map((i) => i.id), [w.rag.id, w.sa.id]);
+  const top = apply(moved, K.moveItem(moved, w.rag.id, null));
+  assert.equal(K.childrenOf(top, null).length, 2);
+  assert.deepEqual(K.health(moved), []);
+});
+
+test('an item whose parent has not synced yet shows at top level and is reported, not edited', () => {
+  const orphan = mk('Child first', { parent: 'k-parent-not-here' });
+  assert.deepEqual(K.childrenOf([orphan], null).map((i) => i.id), [orphan.id]);
+  assert.equal(K.health([orphan])[0].kind, 'missing-parent');
+  assert.equal(orphan.parent, 'k-parent-not-here');
+});
+
+test('deleting an item moves its children up and removes links to it, keeping everything else', () => {
+  const w = world(); const items = apply(w.items, K.addRelation(w.items, w.rag.id, w.tr.id, 'applied in'));
+  const patches = K.deletionPatches(items, w.tr.id);
+  const after = apply(items, patches).filter((i) => i.id !== w.tr.id);
+  assert.equal(after.find((i) => i.id === w.sa.id).parent, w.area.id);
+  assert.equal(after.find((i) => i.id === w.rag.id).rels.length, 0);
+  assert.deepEqual(K.health(after), []);
+  assert.equal(after.length, 4);
+});
+
+/* ---- cross-links ---- */
+test('labelled cross-links: many per item, directional, optional mutual, deduped, with backlinks', () => {
+  const w = world();
+  let items = apply(w.items, K.addRelation(w.items, w.sa.id, w.emb.id, 'prerequisite for'));
+  items = apply(items, K.addRelation(items, w.sa.id, w.rag.id, 'see also', { mutual: true }));
+  items = apply(items, K.addRelation(items, w.sa.id, w.emb.id, 'prerequisite for')); // duplicate: no-op
+  assert.equal(items.find((i) => i.id === w.sa.id).rels.length, 2);
+  assert.deepEqual(K.incoming(items, w.emb.id), [{ from: w.sa.id, label: 'prerequisite for' }]);
+  assert.equal(items.find((i) => i.id === w.rag.id).rels[0].to, w.sa.id, 'mutual link written on the other side');
+  assert.throws(() => K.addRelation(items, w.sa.id, w.sa.id, 'x'), /itself/);
+  assert.throws(() => K.addRelation(items, w.sa.id, w.emb.id, '  '), /label/);
+  assert.throws(() => K.addRelation(items, w.sa.id, 'nope', 'x'));
+  const removed = apply(items, K.removeRelation(items, w.sa.id, w.emb.id));
+  assert.equal(removed.find((i) => i.id === w.sa.id).rels.length, 1);
+  assert.equal(K.relationCount(items, w.emb.id), 1);
+  // hierarchy and links are independent: linking never changes the parent
+  assert.equal(items.find((i) => i.id === w.sa.id).parent, w.tr.id);
+});
+
+/* ---- search ---- */
+test('search covers titles and notes; every word must match; title hits rank first', () => {
+  const w = world();
+  const r = K.search(w.items, 'attention');
+  assert.deepEqual(r.map((x) => x.id), [w.sa.id, w.tr.id]); // title hit (Self-attention) before note hit (Transformers)
+  assert.equal(r[0].titleHit, true); assert.equal(r[1].noteHit, true); assert.match(r[1].snippet, /Attention/);
+  assert.deepEqual(K.search(w.items, 'retrieval embeddings').map((x) => x.id), [w.emb.id, w.rag.id]); // both words present in both; title hit first
+  assert.deepEqual(K.search(w.items, 'retrieval augmented').map((x) => x.id), [w.rag.id]);
+  assert.deepEqual(K.search(w.items, 'attention zebra'), []);
+  assert.deepEqual(K.search(w.items, '   '), []);
+  assert.deepEqual(K.search(w.items, 'llm').map((x) => x.id).sort(), [w.emb.id, w.sa.id].sort(), 'tags are searchable');
+});
+
+test('related suggestions explain why (link, parent, sibling, shared tag, shared word)', () => {
+  const w = world(); const items = apply(w.items, K.addRelation(w.items, w.sa.id, w.emb.id, 'prerequisite for'));
+  const rel = K.related(items, [w.sa.id]);
+  assert.ok(rel.find((r) => r.id === w.emb.id).why.some((s) => /prerequisite for/.test(s)));
+  assert.ok(rel.some((r) => r.id === w.tr.id), 'parent suggested');
+  assert.ok(!rel.some((r) => r.id === w.sa.id), 'the hit itself is not suggested');
+});
+
+/* ---- links / previews ---- */
+test('link classification: youtube, instagram, generic; URLs found in notes', () => {
+  assert.equal(K.linkKind('https://www.youtube.com/watch?v=aircAruvnKk').thumb, 'https://i.ytimg.com/vi/aircAruvnKk/hqdefault.jpg');
+  assert.equal(K.linkKind('https://youtu.be/aircAruvnKk').kind, 'youtube');
+  assert.equal(K.linkKind('https://www.instagram.com/reel/Cxyz123/').embed, 'https://www.instagram.com/reel/Cxyz123/embed');
+  assert.equal(K.linkKind('https://www.instagram.com/instagram/').profile, true);
+  assert.deepEqual(K.linkKind('https://arxiv.org/abs/1706.03762'), { kind: 'web', name: 'arxiv.org' });
+  assert.deepEqual(K.urlsIn('see https://a.dev/x, and (https://b.dev/y). also https://a.dev/x'), ['https://a.dev/x', 'https://b.dev/y']);
+});
+
+/* ---- export / backup / import ---- */
+test('JSON backup round-trips every item; CSV and Markdown carry IDs, parent IDs and relations', () => {
+  const w = world(); const items = apply(w.items, K.addRelation(w.items, w.sa.id, w.emb.id, 'prerequisite for'));
+  const back = K.parseBackup(K.toBackup(items));
+  assert.equal(back.errors.length, 0); assert.equal(back.items.length, items.length);
+  assert.deepEqual(back.items.find((i) => i.id === w.sa.id).rels, [{ to: w.emb.id, label: 'prerequisite for' }]);
+  const csv = K.toCSV(items); const lines = csv.split('\n');
+  assert.match(lines[0], /Galaxy ID.*Parent Galaxy ID.*Relations/);
+  assert.ok(csv.includes(`"${w.sa.id}","concept","${w.tr.id}"`)); assert.ok(csv.includes(`prerequisite for>${w.emb.id}`));
+  const md = K.toMarkdown(items);
+  assert.ok(md.includes(`\`${w.tr.id}\``) && md.includes(`⇄ prerequisite for → Embeddings \`${w.emb.id}\``));
+  assert.deepEqual(K.parseBackup('{oops').errors, ['not valid JSON']);
+  assert.equal(K.parseBackup(JSON.stringify({ items: [{ title: 'no id' }] })).errors.length, 1);
+});
+
+test('import is non-destructive: new items created, newer wins but the replaced copy is kept, older is skipped', () => {
+  const w = world();
+  const local = { ...w.tr, updated: '2026-01-02T00:00:00.000Z' };
+  const incNewer = { ...w.tr, title: 'Transformers (edited elsewhere)', updated: '2026-02-01T00:00:00.000Z' };
+  const incOlder = { ...w.emb, title: 'Old embeddings', updated: '2025-01-01T00:00:00.000Z' };
+  const brandNew = mk('Brand new');
+  const plan = K.mergeImport([local, { ...w.emb, updated: '2026-01-01T00:00:00.000Z' }], [incNewer, incOlder, brandNew, { ...w.emb, updated: '2026-01-01T00:00:00.000Z' }], { rnd });
+  assert.deepEqual(plan.create.map((i) => i.id), [brandNew.id]);
+  assert.deepEqual(plan.update.map((i) => i.id), [w.tr.id]);
+  assert.equal(plan.keep.length, 1); assert.match(plan.keep[0].title, /^\(previous\) Transformers/); assert.notEqual(plan.keep[0].id, w.tr.id);
+  assert.ok(plan.skipped.some((s) => s.id === w.emb.id));
+});
+
+/* ---- store + cloud sync (two devices through a fake Supabase), offline changes ---- */
+function fakeSupabase() {
+  const rows = new Map(); let clock = 0;
+  const ts = () => new Date(Date.UTC(2026, 0, 1) + ++clock * 1000).toISOString();
+  return { rows, fetch: async (url, o = {}) => {
+    const u = new URL(url);
+    if (!u.pathname.startsWith('/rest/v1/lg_docs')) return { ok: false, status: 404, text: async () => 'nope', json: async () => ({}) };
+    assert.match(o.headers.authorization, /^Bearer tok-/);
+    if ((o.method || 'GET') === 'POST') {
+      for (const r of JSON.parse(o.body)) { const old = rows.get(r.path); if (old && r.updated < old.updated) continue; rows.set(r.path, { ...r, server_ts: ts() }); }
+      return { ok: true, status: 201, text: async () => '', json: async () => null };
+    }
+    const gt = decodeURIComponent((u.search.match(/server_ts=gt\.([^&]+)/) || [])[1] || '');
+    const out = [...rows.values()].filter((r) => r.server_ts > gt).sort((a, b) => a.server_ts.localeCompare(b.server_ts));
+    return { ok: true, status: 200, text: async () => JSON.stringify(out), json: async () => out };
+  } };
+}
+function device(sb, name) {
+  const ls = new Map();
+  const win = {
+    LG_CONFIG: { repo: 'me/repo', supabaseUrl: 'https://sb.test', supabaseAnonKey: 'anon' },
+    localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: (k) => ls.delete(k) },
+    location: { hash: '', pathname: '/', search: '', origin: 'https://app.test', protocol: 'https:', host: 'app.test' },
+    history: { replaceState() {} }, navigator: { onLine: true },
+    document: { addEventListener() {}, visibilityState: 'visible', documentElement: { getAttribute: () => 'dark' } },
+    addEventListener() {}, open() {}, fetch: sb.fetch, setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 5)), clearTimeout, setInterval: () => 0,
+    structuredClone, EventTarget, CustomEvent: globalThis.CustomEvent || class extends Event { constructor(t, o) { super(t); this.detail = o && o.detail; } },
+    TextDecoder, Blob, URL, URLSearchParams, FileReader: class {}, console, Promise, JSON, Math, Date, Object, Array, String, Number, Error,
+  };
+  win.window = win;
+  win.localStorage.setItem('lg.app.sb.session', JSON.stringify({ access_token: 'tok-' + name, refresh_token: 'r', expires_at: Date.now() + 3600e3, user: { id: 'user-1', email: 'me@x' } }));
+  const ctx = vm.createContext(win);
+  for (const f of ['app/lg-store.js', 'app/lg-runtime.js']) vm.runInContext(readFileSync(f, 'utf8'), ctx, { filename: f });
+  return win.LG;
+}
+const listKnowledge = async (dev) => { const s = await dev.store.db.collection(K.COLLECTION).get(); return Array.from(s.docs, (d) => K.normalize(d.data(), d.id)); };
+const writeItem = (dev, it) => { const { id, ...data } = it; return dev.store.db.doc(`${K.COLLECTION}/${id}`).set(data); };
+const patchItem = (dev, id, patch) => dev.store.db.doc(`${K.COLLECTION}/${id}`).update(patch);
+
+test('knowledge syncs phone ↔ PC with ids, hierarchy and links intact; existing topics are untouched', async () => {
+  const sb = fakeSupabase(); const phone = device(sb, 'phone'), pc = device(sb, 'pc');
+  await phone.store.ready; await pc.store.ready;
+  await phone.store.db.doc('topics/t-existing').set({ title: 'My real topic', status: 'learning', notes: 'learner notes', srs: { due: '2026-12-01' } });
+  const w = world(); for (const it of w.items) await writeItem(phone, it);
+  await patchItem(phone, w.sa.id, { rels: [{ to: w.emb.id, label: 'prerequisite for' }] });
+  await phone.Sync.run(); await pc.Sync.run();
+  const onPc = await listKnowledge(pc);
+  assert.equal(onPc.length, 5);
+  assert.deepEqual(onPc.find((i) => i.id === w.sa.id).rels, [{ to: w.emb.id, label: 'prerequisite for' }]);
+  assert.equal(onPc.find((i) => i.id === w.sa.id).parent, w.tr.id);
+  assert.deepEqual(pc.store.get('topics/t-existing'), { title: 'My real topic', status: 'learning', notes: 'learner notes', srs: { due: '2026-12-01' } });
+  assert.equal(sb.rows.get(`knowledge/${w.sa.id}`).col, 'knowledge');
+});
+
+test('offline edits queue and upload later; edits from both devices converge (last writer wins per item)', async () => {
+  const sb = fakeSupabase(); const phone = device(sb, 'phone'), pc = device(sb, 'pc');
+  await phone.store.ready; await pc.store.ready;
+  const w = world(); for (const it of w.items) await writeItem(pc, it);
+  await pc.Sync.run(); await phone.Sync.run();
+  // phone goes offline: rename + re-parent + new item + new link, all while nothing can upload
+  phone.Sync.state.status = 'offline';
+  await patchItem(phone, w.rag.id, { title: 'RAG (phone)', parent: w.tr.id });
+  const created = mk('Captured offline', { parent: w.area.id }); await writeItem(phone, created);
+  assert.ok(phone.store.dirty().length >= 2);
+  assert.equal(sb.rows.has(`knowledge/${created.id}`), false, 'not uploaded yet');
+  // meanwhile the PC edits a different item
+  await patchItem(pc, w.emb.id, { notes: 'pc edit' }); await pc.Sync.run();
+  await phone.Sync.run(); await pc.Sync.run(); await phone.Sync.run();
+  assert.equal(phone.store.dirty().length, 0);
+  const a = await listKnowledge(phone), b = await listKnowledge(pc);
+  assert.equal(a.length, 6); assert.deepEqual(a.map((i) => i.id).sort(), b.map((i) => i.id).sort());
+  assert.equal(b.find((i) => i.id === w.rag.id).title, 'RAG (phone)');
+  assert.equal(a.find((i) => i.id === w.emb.id).notes, 'pc edit');
+  assert.deepEqual(K.health(b), []);
+  // a delete propagates as a tombstone
+  await pc.store.db.doc(`knowledge/${created.id}`).delete(); await pc.Sync.run(); await phone.Sync.run();
+  assert.equal((await listKnowledge(phone)).length, 5);
+});

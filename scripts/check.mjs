@@ -85,5 +85,19 @@ if (!(html.indexOf('rel="manifest"') > 0 && html.indexOf('rel="manifest"') < htm
   if (!separate || !ig || !bucket || !job) fail('Manual buckets and Instagram links/research need separate collections, classifications, resource links, and research context');
   else ok('Manual resource buckets and Instagram capture/research are separate and wired'); }
 
+// Atlas (knowledge system): its own synced collection, tab, view, scripts, precache and build entries must stay wired.
+{ const cols = html.match(/const COLS = \[([^\]]+)\]/)?.[1] || '';
+  const sw = readFileSync('app/sw.js', 'utf8'), bld = readFileSync('scripts/build.mjs', 'utf8');
+  const wired = cols.includes("'knowledge'") && html.includes('data-tab="atlas"') && html.includes('id="v-atlas"') && html.includes('id="knHost"')
+    && html.indexOf('src="lg-knowledge-core.js"') > 0 && html.indexOf('src="lg-knowledge-core.js"') < html.indexOf('src="lg-knowledge.js"')
+    && sw.includes('/lg-knowledge-core.js') && sw.includes('/lg-knowledge.js') && bld.includes('lg-knowledge-core.js') && bld.includes('lg-knowledge.js')
+    && html.includes("'atlas'].includes(S.tab)");
+  if (!wired) fail('Atlas: the knowledge collection, #v-atlas/#knHost, both lg-knowledge scripts (core first), the Atlas tab, sw.js precache and build.mjs must all be wired');
+  else ok('Atlas (knowledge system) is wired'); }
+// The Notion connector is server-side only: no Notion credential or API host may appear in client code or the repo config.
+{ const client = ['app/lg-knowledge.js', 'app/lg-knowledge-core.js', 'app/index.html', 'app/config.js', 'app/lg-app.js', 'app/lg-runtime.js'].map((f) => readFileSync(f, 'utf8')).join('\n');
+  const leaks = /secret_[A-Za-z0-9]{20,}|ntn_[A-Za-z0-9]{20,}|api\.notion\.com|NOTION_TOKEN/.test(client);
+  if (leaks) fail('Notion token/host found in client code: Notion writes must go through netlify/functions/notion-mirror.ts'); else ok('no Notion credentials or API calls in client code'); }
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall checks passed');
