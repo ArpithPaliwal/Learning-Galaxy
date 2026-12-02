@@ -20,36 +20,91 @@
   const TYPE_COLORS = { area: '#FFB547', topic: '#5EC8FF', concept: '#B48CFF', resource: '#3DDC97', project: '#FF7A90', note: '#9AA3C7' };
   const STATUS_COLORS = { idea: '#B48CFF', active: '#5EC8FF', paused: '#FFB547', done: '#3DDC97' };
   const PALETTE = [['Red', '#FF5C73'], ['Amber', '#FFB547'], ['Yellow', '#F5E050'], ['Green', '#3DDC97'], ['Blue', '#5EC8FF'], ['Indigo', '#6C8CFF'], ['Purple', '#B48CFF'], ['Pink', '#FF7AC8'], ['Grey', '#9AA3C7'], ['White', '#F2F5FF']];
-  const COLOR_MODES = ['domain', 'type', 'status', 'progress', 'tag', 'custom'];
-  /** Knowledge domains (AI and its parts, system design, DSA, …). Items get one automatically from their words, or from the nearest
-   *  ancestor that has one; `meta.domain` overrides. Order matters: the first matching rule wins. */
-  const DOMAINS = [
-    { id: 'dsa', name: 'DSA', color: '#2EC4B6', re: /\b(dsa|data structures?|algorithms?|leetcode|binary (search|tree)|linked lists?|graph (traversal|algorithms?)|dynamic programming|sorting|big[- ]?o|heaps?|tries|trie|hash ?maps?|two pointers|sliding window|backtracking|recursion|stacks?|queues?)\b/i },
-    { id: 'sysdesign', name: 'System design', color: '#FF5C73', re: /(system design|scalab|load balanc|caching|\bcdn\b|shard|consistent hashing|message queues?|kafka|microservices?|rate limit|cap theorem|distributed|high availability|api gateway|\bhld\b|\blld\b|design patterns?|event[- ]driven|replication)/i },
-    { id: 'agents', name: 'Agents · RAG · prompting', color: '#FF9F5A', re: /(\bagents?\b|agentic|\brag\b|retrieval|tool use|function calling|prompt|\bmcp\b|langchain|langgraph|vector (db|database|search|store)|autonomous|guardrails?)/i },
-    { id: 'llm', name: 'LLMs & transformers', color: '#FF7AC8', re: /(\bllms?\b|transformers?|attention|\bgpt|\bbert\b|tokeni[sz]|fine[- ]?tun|\blora\b|quantiz|embeddings?|language models?|\brlhf\b|foundation models?|context window)/i },
-    { id: 'vision', name: 'Vision & multimodal', color: '#F5E050', re: /(computer vision|\bvision\b|\bimages?\b|\bcnn\b|convolution|diffusion|multimodal|\byolo\b|segmentation|object detection|\bocr\b|\bvideo\b|\bspeech\b|\bwhisper\b)/i },
-    { id: 'dl', name: 'Deep learning', color: '#B48CFF', re: /(deep learning|neural|backprop|perceptron|\brnns?\b|recurrent|\blstm\b|gradient|pytorch|tensorflow|activation functions?|optimi[sz]er|\bgan\b|autoencoder)/i },
-    { id: 'ml', name: 'Machine learning', color: '#5EC8FF', re: /(machine learning|regression|classification|clustering|random forest|\bsvm\b|xgboost|scikit|supervised|reinforcement|feature engineering|overfitting|cross[- ]validation|decision trees?)/i },
-    { id: 'mlops', name: 'MLOps & evals', color: '#3DDC97', re: /(mlops|model serving|inference|\bvllm\b|ml pipelines?|feature store|\bevals?\b|evaluation|benchmark|observability)/i },
-    { id: 'math', name: 'Math & stats', color: '#E879F9', re: /(linear algebra|calculus|probabilit|statistic|matri(x|ces)|\bvectors?\b|bayes|\bmath\b|information theory|optimization)/i },
-    { id: 'backend', name: 'Backend & data', color: '#A3E635', re: /(backend|databases?|\bsql\b|postgres|mysql|redis|mongodb|\bapis?\b|graphql|node\.?js|django|fastapi|\borm\b|\bauth(entication|orization)?\b)/i },
-    { id: 'web', name: 'Web & frontend', color: '#38BDF8', re: /(frontend|\breact\b|\bcss\b|\bhtml\b|javascript|typescript|next\.?js|\bbrowsers?\b|\bdom\b|web ?apps?)/i },
-    { id: 'devops', name: 'DevOps & cloud', color: '#94A3B8', re: /(devops|docker|kubernetes|\bk8s\b|ci\/?cd|terraform|\baws\b|\bgcp\b|azure|linux|\bcloud\b|github actions|netlify)/i },
-    { id: 'ai', name: 'AI (general)', color: '#6C8CFF', re: /(\bai\b|artificial intelligence|\bagi\b|alignment|ai safety|curriculum|foundations?)/i },
-    { id: 'career', name: 'Career & interviews', color: '#FBBF24', re: /(interviews?|resume|career|\bjobs?\b|portfolio|salary|networking)/i },
-    { id: 'other', name: 'Other', color: '#9AA3C7', re: null },
+  const COLOR_MODES = ['category', 'subcategory', 'type', 'status', 'progress', 'tag', 'custom'];
+  /* ---------- categories → subcategories (two levels, colour families) ----------
+   * Main categories (AI, System design, DSA, Cloud & DevOps, …) each own subcategories (AI → LLMs, Agents, Vision, …).
+   * A category has a base colour; its subcategories are shades of it unless given their own colour, so you can tell the
+   * category at a glance and the subcategory on a closer look. Items are classified automatically from their words (built-in
+   * rules + your own keywords), else they inherit from the nearest ancestor; `meta.domain` (a subcategory OR a category id) overrides.
+   * The taxonomy is data: defaults below, your edits live in the cloud doc meta/atlasTaxonomy. */
+  const R = (s) => new RegExp(s, 'i');
+  const DEFAULT_TAXONOMY = { cats: [
+    { id: 'c-ai', name: 'AI', color: '#6C8CFF', subs: [
+      { id: 'ai', name: 'AI (general)' }, { id: 'llm', name: 'LLMs & transformers' }, { id: 'agents', name: 'Agents · RAG · prompting' }, { id: 'dl', name: 'Deep learning' },
+      { id: 'ml', name: 'Machine learning' }, { id: 'vision', name: 'Vision & multimodal' }, { id: 'mlops', name: 'MLOps & evals' }, { id: 'math', name: 'Math & stats' }] },
+    { id: 'c-sd', name: 'System design', color: '#FF5C73', subs: [
+      { id: 'sysdesign', name: 'Scalability & distributed' }, { id: 'sd-data', name: 'Databases & storage' }, { id: 'sd-arch', name: 'Architecture & messaging' }] },
+    { id: 'c-dsa', name: 'DSA', color: '#2EC4B6', subs: [{ id: 'dsa', name: 'Algorithms & problems' }, { id: 'ds', name: 'Data structures' }] },
+    { id: 'c-cloud', name: 'Cloud & DevOps', color: '#38BDF8', subs: [{ id: 'cloud', name: 'Cloud platforms' }, { id: 'containers', name: 'Containers & Kubernetes' }, { id: 'devops', name: 'DevOps & CI/CD' }] },
+    { id: 'c-swe', name: 'Software engineering', color: '#A3E635', subs: [{ id: 'backend', name: 'Backend & APIs' }, { id: 'web', name: 'Web & frontend' }] },
+    { id: 'c-career', name: 'Career', color: '#FBBF24', subs: [{ id: 'career', name: 'Interviews & career' }] },
+    { id: 'c-other', name: 'Other', color: '#9AA3C7', subs: [{ id: 'other', name: 'Other' }] },
+  ] };
+  /** Built-in word rules, most specific first (first match wins). */
+  const RULES = [
+    ['ds', R('\\b(data structures?|linked lists?|heaps?|tries?|trie|hash ?(maps?|tables?)|stacks?|queues?|binary trees?|bst|segment trees?|union[- ]find)\\b')],
+    ['dsa', R('\\b(dsa|algorithms?|leetcode|binary search|graph (traversal|algorithms?)|dynamic programming|sorting|big[- ]?o|two pointers|sliding window|backtracking|recursion|greedy|bfs|dfs|dijkstra)\\b')],
+    ['sd-data', R('(\\bdatabases?\\b|\\bsql\\b|postgres|mysql|mongodb|redis|shard|replication|cap theorem|consistency|indexing|\\bnosql\\b|storage)')],
+    ['sd-arch', R('(microservices?|api gateway|design patterns?|event[- ]driven|message queues?|kafka|rabbitmq|\\bhld\\b|\\blld\\b|rate limit|pub ?/?sub|monolith)')],
+    ['sysdesign', R('(system design|scalab|load balanc|caching|\\bcdn\\b|consistent hashing|distributed|high availability|fault toleran|latency|throughput)')],
+    ['containers', R('(docker|kubernetes|\\bk8s\\b|helm|containers?)')],
+    ['cloud', R('(\\baws\\b|\\bgcp\\b|azure|\\bcloud\\b|serverless|lambda|\\bs3\\b|netlify|vercel|cloudflare)')],
+    ['devops', R('(devops|ci ?/?cd|terraform|github actions|linux|monitoring|observability|infrastructure as code)')],
+    ['agents', R('(\\bagents?\\b|agentic|\\brag\\b|retrieval|tool use|function calling|prompt|\\bmcp\\b|langchain|langgraph|vector (db|database|search|store)|autonomous|guardrails?)')],
+    ['llm', R('(\\bllms?\\b|transformers?|attention|\\bgpt|\\bbert\\b|tokeni[sz]|fine[- ]?tun|\\blora\\b|quantiz|embeddings?|language models?|\\brlhf\\b|foundation models?|context window)')],
+    ['vision', R('(computer vision|\\bvision\\b|\\bimages?\\b|\\bcnn\\b|convolution|diffusion|multimodal|\\byolo\\b|segmentation|object detection|\\bocr\\b|\\bvideo\\b|\\bspeech\\b|\\bwhisper\\b)')],
+    ['dl', R('(deep learning|neural|backprop|perceptron|\\brnns?\\b|recurrent|\\blstm\\b|gradient|pytorch|tensorflow|activation functions?|optimi[sz]er|\\bgan\\b|autoencoder)')],
+    ['ml', R('(machine learning|regression|classification|clustering|random forest|\\bsvm\\b|xgboost|scikit|supervised|reinforcement|feature engineering|overfitting|cross[- ]validation|decision trees?)')],
+    ['mlops', R('(mlops|model serving|inference|\\bvllm\\b|ml pipelines?|feature store|\\bevals?\\b|evaluation|benchmark)')],
+    ['math', R('(linear algebra|calculus|probabilit|statistic|matri(x|ces)|\\bvectors?\\b|bayes|\\bmath\\b|information theory)')],
+    ['backend', R('(backend|\\bapis?\\b|graphql|node\\.?js|django|fastapi|flask|express|\\borm\\b|\\bauth(entication|orization)?\\b|\\brest\\b)')],
+    ['web', R('(frontend|\\breact\\b|\\bcss\\b|\\bhtml\\b|javascript|typescript|next\\.?js|\\bbrowsers?\\b|\\bdom\\b|web ?apps?)')],
+    ['ai', R('(\\bai\\b|artificial intelligence|\\bagi\\b|alignment|ai safety)')],
+    ['career', R('(interviews?|resume|career|\\bjobs?\\b|portfolio|salary|networking)')],
   ];
-  const DOMAIN_BY = Object.fromEntries(DOMAINS.map((d) => [d.id, d]));
-  const matchDomain = (text) => { for (const d of DOMAINS) if (d.re && d.re.test(text)) return d.id; return ''; };
-  /** Domain of an item: its explicit one → its own title/tags → nearest ancestor (explicit or by title) → its notes → 'other'. */
-  function domainOf(items, item) {
-    const m = items instanceof Map ? items : new Map(items.map((i) => [i.id, i]));
-    const own = (x) => x.meta.domain || matchDomain(x.title + ' ' + x.meta.tags.join(' '));
+  const TAX_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+  function hexToHsl(hex) { const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; let h = 0, s = 0; if (mx !== mn) { const d = mx - mn; s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; } return [h, s * 100, l * 100]; }
+  /** n distinct shades of one base colour (same family: small hue drift, spread lightness). */
+  function shades(base, n) { const [h, s, l] = hexToHsl(base); if (n <= 1) return [base.toUpperCase()]; const span = Math.min(30, 7 * n), mid = Math.max(58, Math.min(70, l)), out = [];
+    for (let i = 0; i < n; i++) { const t = i / (n - 1); const L = Math.max(50, Math.min(82, mid - span / 2 + span * t)); const H = (h + (i % 2 ? 7 : -7) * Math.ceil(i / 2) / Math.max(1, n / 3) + 360) % 360; out.push(hsl2hex(Math.round(H), Math.max(55, Math.min(88, s)), Math.round(L))); } return out; }
+  const strs = (a, n, m) => (Array.isArray(a) ? a : []).map((x) => String(x || '').trim().slice(0, m)).filter(Boolean).slice(0, n);
+  /** Validate a stored taxonomy (or use the defaults). Unknown/invalid parts are dropped; an "other" subcategory always exists. */
+  function cleanTaxonomy(raw) {
+    const src = raw && Array.isArray(raw.cats) && raw.cats.length ? raw.cats : DEFAULT_TAXONOMY.cats; const seen = new Set(); const cats = [];
+    for (const c of src.slice(0, 30)) { if (!c || !TAX_ID.test(String(c.id)) || seen.has(c.id)) continue; seen.add(c.id);
+      const subs = []; for (const x of (Array.isArray(c.subs) ? c.subs : []).slice(0, 40)) { if (!x || !TAX_ID.test(String(x.id)) || seen.has(x.id)) continue; seen.add(x.id); subs.push({ id: x.id, name: String(x.name || x.id).slice(0, 60), ...(HEX.test(String(x.color || '')) ? { color: x.color.toUpperCase() } : {}), keywords: strs(x.keywords, 30, 60) }); }
+      cats.push({ id: c.id, name: String(c.name || c.id).slice(0, 60), color: HEX.test(String(c.color || '')) ? c.color.toUpperCase() : '#9AA3C7', subs, keywords: strs(c.keywords, 30, 60) }); }
+    if (!seen.has('other')) { const o = cats.find((c) => c.id === 'c-other'); if (o) o.subs.push({ id: 'other', name: 'Other', keywords: [] }); else cats.push({ id: 'c-other', name: 'Other', color: '#9AA3C7', subs: [{ id: 'other', name: 'Other', keywords: [] }], keywords: [] }); }
+    return { cats };
+  }
+  const kwRe = (kw) => (kw.length ? new RegExp('(^|[^\\p{L}\\p{N}])(' + kw.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')($|[^\\p{L}\\p{N}])', 'iu') : null);
+  const TAX_CACHE = new Map();
+  /** Indexed taxonomy: {cats, node: Map(id → {id,name,color,cat,catName,catColor,general}), rules:[[id,re]]}. Memoized. */
+  function taxonomy(raw) {
+    const key = raw ? JSON.stringify(raw) : ''; if (TAX_CACHE.has(key)) return TAX_CACHE.get(key);
+    const t = cleanTaxonomy(raw); const node = new Map(); const userRules = [];
+    for (const c of t.cats) { const sh = shades(c.color, c.subs.length);
+      node.set(c.id, { id: c.id, name: c.name, color: c.color, cat: c.id, catName: c.name, catColor: c.color, general: true });
+      if (c.keywords.length) userRules.push([c.id, kwRe(c.keywords)]);
+      c.subs.forEach((x, i) => { node.set(x.id, { id: x.id, name: x.name, color: x.color || sh[i], cat: c.id, catName: c.name, catColor: c.color, general: false }); if (x.keywords.length) userRules.push([x.id, kwRe(x.keywords)]); }); }
+    const rules = [...userRules, ...RULES.filter(([id]) => node.has(id))];
+    const out = { cats: t.cats, node, rules }; if (TAX_CACHE.size > 20) TAX_CACHE.clear(); TAX_CACHE.set(key, out); return out;
+  }
+  const match = (tax, text) => { for (const [id, re] of tax.rules) if (re && re.test(text)) return id; return ''; };
+  /** Subcategory (or category, when only the category is known) of an item. Order: explicit → own title/tags → nearest ancestor → notes → 'other'. */
+  function domainOf(items, item, raw) {
+    const tax = raw && raw.node ? raw : taxonomy(raw); const m = items instanceof Map ? items : new Map((items || []).map((i) => [i.id, i]));
+    const own = (x) => (x.meta.domain && tax.node.has(x.meta.domain) ? x.meta.domain : match(tax, x.title + ' ' + x.meta.tags.join(' ')));
     let d = own(item); if (d) return d;
     for (let p = m.get(item.parent), n = 0; p && n < 30; p = m.get(p.parent), n++) { d = own(p); if (d) return d; }
-    return matchDomain(item.notes.slice(0, 600)) || 'other';
+    return match(tax, String(item.notes || '').slice(0, 600)) || 'other';
   }
+  /** {cat, sub, catName, subName, color, catColor} for an item. sub is null when only the category is known. */
+  function classify(items, item, raw) { const tax = raw && raw.node ? raw : taxonomy(raw); const d = tax.node.get(domainOf(items, item, tax)) || tax.node.get('other');
+    return { cat: d.cat, sub: d.general ? null : d.id, catName: d.catName, subName: d.general ? '' : d.name, color: d.color, catColor: d.catColor }; }
+  // Back-compat views of the default taxonomy
+  const DOMAINS = (() => { const t = taxonomy(null); return [...t.node.values()].filter((n) => !n.general).map((n) => ({ id: n.id, name: n.name, color: n.color, cat: n.cat })); })();
+  const DOMAIN_BY = Object.fromEntries(DOMAINS.map((d) => [d.id, d]));
 
   const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'item';
   const rid = (rnd = Math.random) => rnd().toString(36).slice(2, 7).padEnd(5, '0');
@@ -83,7 +138,7 @@
         reviewed: Number.isFinite(+meta.reviewed) && meta.reviewed ? +meta.reviewed : 0,
         inbox: !!meta.inbox,
         color: HEX.test(String(meta.color || '')) ? String(meta.color).toUpperCase() : '',
-        domain: DOMAINS.some((d) => d.id === meta.domain) ? meta.domain : '',
+        domain: TAX_ID.test(String(meta.domain || '')) ? String(meta.domain) : '',
         researched: Number.isFinite(+meta.researched) && meta.researched ? +meta.researched : 0,
       },
       created: Number.isFinite(+r.created) && r.created ? +r.created : 0,
@@ -293,9 +348,9 @@
   function hsl2hex(h, s, l) { s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); return '#' + [f(0), f(8), f(4)].map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase(); }
   const hashStr = (t) => { let h = 0; for (const c of String(t)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   /** One colour per item for the chosen coding: type | status | progress (red→green) | tag (first tag) | custom (own colour, type as fallback). Always #RRGGBB. */
-  function colorFor(it, mode = 'type', items) {
+  function colorFor(it, mode = 'type', items, tax) {
     const type = TYPE_COLORS[it.type] || TYPE_COLORS.note;
-    if (mode === 'domain') return (DOMAIN_BY[domainOf(items || [it], it)] || DOMAIN_BY.other).color;
+    if (mode === 'category' || mode === 'subcategory' || mode === 'domain') { const c = classify(items || [it], it, tax); return mode === 'category' ? c.catColor : c.color; }
     if (mode === 'status') return STATUS_COLORS[it.meta.status] || TYPE_COLORS.note;
     if (mode === 'progress') return hsl2hex(Math.round((Math.max(0, Math.min(100, it.meta.progress)) / 100) * 130), 80, 58);
     if (mode === 'tag') return it.meta.tags.length ? PALETTE[hashStr(it.meta.tags[0].toLowerCase()) % (PALETTE.length - 1)][1] : TYPE_COLORS.note;
@@ -307,7 +362,7 @@
   /* ---------- full-screen card layout (deterministic force layout; pure) ---------- */
   /** Positions {id:{x,y}} for cards of size w×h. Hierarchy edges pull strongly, cross-links gently, cards repel (so they do not overlap). */
   function layoutCards(items, opts = {}) {
-    const w = opts.w || 168, h = opts.h || 64, n = items.length; if (!n) return {};
+    const sp = Math.max(0.7, Math.min(2.5, opts.spread || 1)); const w = (opts.w || 168), h = (opts.h || 64), n = items.length; if (!n) return {};
     const m = new Map(items.map((i, k) => [i.id, k])); let seed = 1234567; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
     const depth = (it) => { let d = 0; for (let p = items[m.get(it.parent)], k = 0; p && k < 40; p = items[m.get(p.parent)], k++) d++; return d; };
     const R = Math.sqrt(n) * 110; const P = items.map((it, k) => { const a = (k / n) * Math.PI * 2 + rnd() * 0.3, r = R * (0.25 + 0.2 * depth(it) + rnd() * 0.3); return { x: Math.cos(a) * r, y: Math.sin(a) * r, vx: 0, vy: 0 }; });
@@ -315,16 +370,33 @@
     const iters = opts.iterations || Math.max(120, Math.min(320, Math.round(60000 / n)));
     for (let t = 0; t < iters; t++) { const cool = 1 - t / iters;
       for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { let dx = P[j].x - P[i].x, dy = P[j].y - P[i].y; const ax = Math.abs(dx) / (w + 28), ay = Math.abs(dy) / (h + 28); const d2 = dx * dx + dy * dy + 0.01, d = Math.sqrt(d2);
-        let f = 9000 / d2; if (ax < 1 && ay < 1) f += 2.2 * (1 - Math.min(ax, ay)); f *= cool * 0.9 + 0.1; dx /= d; dy /= d; P[i].vx -= dx * f; P[i].vy -= dy * f; P[j].vx += dx * f; P[j].vy += dy * f; }
-      for (const [a, b, k] of E) { const dx = P[b].x - P[a].x, dy = P[b].y - P[a].y, d = Math.sqrt(dx * dx + dy * dy) + 0.01, L = k === 1 ? w * 1.35 : w * 2.2, f = (d - L) * 0.035 * k * (cool * 0.8 + 0.2); P[a].vx += dx / d * f; P[a].vy += dy / d * f; P[b].vx -= dx / d * f; P[b].vy -= dy / d * f; }
+        let f = 9000 * sp * sp / d2; if (ax < 1 && ay < 1) f += 2.2 * (1 - Math.min(ax, ay)); f *= cool * 0.9 + 0.1; dx /= d; dy /= d; P[i].vx -= dx * f; P[i].vy -= dy * f; P[j].vx += dx * f; P[j].vy += dy * f; }
+      for (const [a, b, k] of E) { const dx = P[b].x - P[a].x, dy = P[b].y - P[a].y, d = Math.sqrt(dx * dx + dy * dy) + 0.01, L = (k === 1 ? w * 1.35 : w * 2.2) * sp, f = (d - L) * 0.035 * k * (cool * 0.8 + 0.2); P[a].vx += dx / d * f; P[a].vy += dy / d * f; P[b].vx -= dx / d * f; P[b].vy -= dy / d * f; }
       for (const p of P) { p.vx -= p.x * 0.0015; p.vy -= p.y * 0.0015; p.x += Math.max(-40, Math.min(40, p.vx)); p.y += Math.max(-40, Math.min(40, p.vy)); p.vx *= 0.55; p.vy *= 0.55; } }
     // final pass: no two cards may overlap (push apart along the axis of least penetration, a few rounds)
-    const gx = w + 18, gy = h + 14;
+    const gx = w + 18 * sp + 10 * (sp - 1) * 4, gy = h + 14 * sp + 8 * (sp - 1) * 4;
     for (let r = 0; r < 80; r++) { let moved = false;
       for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const dx = P[j].x - P[i].x, dy = P[j].y - P[i].y, ox = gx - Math.abs(dx), oy = gy - Math.abs(dy);
         if (ox > 0 && oy > 0) { moved = true; if (oy < ox) { const m2 = (oy / 2 + 0.5) * (dy >= 0 ? 1 : -1); P[i].y -= m2; P[j].y += m2; } else { const m2 = (ox / 2 + 0.5) * (dx >= 0 ? 1 : -1); P[i].x -= m2; P[j].x += m2; } } }
       if (!moved) break; }
     return Object.fromEntries(items.map((it, k) => [it.id, { x: Math.round(P[k].x), y: Math.round(P[k].y) }]));
+  }
+
+  /** Group layout for “group by category”: lays out each group on its own, then packs the groups in rows.
+   *  → {pos:{id:{x,y}}, regions:[{key,x,y,w,h,count}]} (x,y = top-left of the region). Deterministic. */
+  function layoutGroups(items, groupOf, opts = {}) {
+    const w = opts.w || 168, h = opts.h || 64, pad = opts.pad || 46, gap = opts.gap || 70, order = opts.order || [];
+    const groups = new Map(); for (const it of items) { const k = groupOf(it); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+    const keys = [...groups.keys()].sort((a, b) => { const ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib) || groups.get(b).length - groups.get(a).length || String(a).localeCompare(String(b)); });
+    const boxes = keys.map((k) => { const its = groups.get(k); const L = layoutCards(its, { ...opts, w, h }); const P = Object.values(L);
+      const x0 = Math.min(...P.map((p) => p.x)) - w / 2 - pad, x1 = Math.max(...P.map((p) => p.x)) + w / 2 + pad, y0 = Math.min(...P.map((p) => p.y)) - h / 2 - pad - 26, y1 = Math.max(...P.map((p) => p.y)) + h / 2 + pad;
+      return { key: k, L, x0, y0, w: x1 - x0, h: y1 - y0, count: its.length }; });
+    const total = boxes.reduce((a, b) => a + b.w * b.h, 0), rowW = Math.max(...boxes.map((b) => b.w), Math.sqrt(total) * 1.6);
+    const pos = {}, regions = []; let cx = 0, cy = 0, rowH = 0;
+    for (const b of boxes) { if (cx > 0 && cx + b.w > rowW) { cx = 0; cy += rowH + gap; rowH = 0; }
+      const dx = cx - b.x0, dy = cy - b.y0; for (const [id, p] of Object.entries(b.L)) pos[id] = { x: Math.round(p.x + dx), y: Math.round(p.y + dy) };
+      regions.push({ key: b.key, x: Math.round(cx), y: Math.round(cy), w: Math.round(b.w), h: Math.round(b.h), count: b.count }); cx += b.w + gap; rowH = Math.max(rowH, b.h); }
+    return { pos, regions };
   }
 
   /* ---------- review ---------- */
@@ -398,5 +470,5 @@
     return L.join('\n');
   }
 
-  return { DOMAINS, DOMAIN_BY, domainOf, layoutCards, HEX, TYPE_COLORS, STATUS_COLORS, PALETTE, COLOR_MODES, colorFor, colorName, suggestLinks, insights, fromTopics, TYPES, STATUSES, ID_RE, COLLECTION, REVIEW_DAYS, CSV_COLS, newId, makeItem, normalize, byId, childrenOf, pathOf, descendantIds, canMove, moveItem, deletionPatches, addRelation, removeRelation, incoming, relationCount, tokens, search, related, urlsIn, linkKind, isUrl, isDue, health, toBackup, parseBackup, mergeImport, toCSV, toMarkdown, flat, slug };
+  return { layoutGroups, DEFAULT_TAXONOMY, taxonomy, cleanTaxonomy, classify, shades, DOMAINS, DOMAIN_BY, domainOf, layoutCards, HEX, TYPE_COLORS, STATUS_COLORS, PALETTE, COLOR_MODES, colorFor, colorName, suggestLinks, insights, fromTopics, TYPES, STATUSES, ID_RE, COLLECTION, REVIEW_DAYS, CSV_COLS, newId, makeItem, normalize, byId, childrenOf, pathOf, descendantIds, canMove, moveItem, deletionPatches, addRelation, removeRelation, incoming, relationCount, tokens, search, related, urlsIn, linkKind, isUrl, isDue, health, toBackup, parseBackup, mergeImport, toCSV, toMarkdown, flat, slug };
 });

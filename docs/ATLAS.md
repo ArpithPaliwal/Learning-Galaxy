@@ -62,3 +62,23 @@ Run `npm run check && npm test && npm run build`.
   cross-link drawn; drag cards (positions are remembered per device), pan/zoom (wheel or pinch), click a card to highlight its connections and see its
   details, double-click to open the editor, `Esc` exits. Layout is deterministic (`layoutCards` in the core) and never overlaps cards.
 - **Agents** can do all of this through tools — see `docs/AGENT.md`.
+
+## Categories → subcategories
+Two levels: main categories (AI, System design, DSA, Cloud & DevOps, Software engineering, Career, Other) each with subcategories (AI → LLMs & transformers,
+Agents · RAG · prompting, Deep learning, Machine learning, Vision, MLOps & evals, Math…). A category has a base colour and its subcategories are **shades** of it.
+Colour modes: *category* (default) and *subcategory*. Filter with the chips above the tree (category, then subcategory). The tree keeps parents of matches as dimmed context.
+The filter also applies to the graphs, cards and full screen. Items are sorted automatically from their words (built-in rules plus your keywords), or inherit from
+their parent; set one by hand in the editor (a whole category or one subcategory). **⚙ Categories** lets you add, rename, recolour, reorder and remove categories,
+subcategories and keywords. They are stored in the cloud doc `meta/atlasTaxonomy` and sync to every device; items are never changed. Notion gets `Category` and `Domain` (subcategory) columns.
+Full screen: **▦ Group** splits the map into one labelled area per category, and **Spacing** goes from snug to very airy. Dragged positions are kept per layout.
+
+## Meaning search (free, on-device)
+Search finds notes by what you mean, not just the exact words, in Atlas search, full-screen “Find a card”, Ctrl+K and Jarvis. A small sentence-embedding model
+(all-MiniLM-L6-v2, ~23 MB, quantized) runs in a Web Worker on your device and is cached after the first download. Vectors are cached in IndexedDB, so each note
+is embedded once. No data leaves the device and there is no cost. Ranking blends meaning with word matches and a concept dictionary for everyday phrasing,
+which is also the fallback when the option is off, still loading, or unavailable (and what headless agents use).
+Toggle: the 🧠 badge in the search panel, or Atlas ⋯ → Meaning search.
+
+## Closing things (phone-friendly)
+Every pop-up has a large ✕ (modals, ⚡ App panel, command bar, search, full screen, cards, labs), and the phone’s **Back** button or Esc closes the top-most one
+instead of leaving the app (`app/lg-close.js`).

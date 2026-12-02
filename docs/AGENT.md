@@ -32,3 +32,23 @@ The app answers `RESULT: {"ok":true,"result":…}` or `{"ok":false,"error":…,"
 Add one entry to `DEFS` in `app/lg-agent.js` (and `defs` in `scripts/galaxy-tools.mjs` if it should be headless): name, group, one-line doc, args
 (`'str*'` required string, `'a|b|c'` enum, `{t:'int',min,max,def}`), `write`/`danger`, and `run(args)`. Validation, hints, the catalog and the prompt follow automatically.
 Tests: `tests/agent-core.test.mjs`, `tests/galaxy-tools.test.mjs`.
+
+## Any AI provider
+Jarvis runs on whatever is set in ⚡ App → AI brain (Groq, Gemini, OpenRouter, Cerebras, Claude, OpenAI, local Ollama/LM Studio, any OpenAI-compatible API).
+For agent steps the app asks the provider for **JSON mode** (`response_format: json_object` / Gemini `responseMimeType`) at temperature 0.2. Models without
+JSON mode are detected on the first 400 error and remembered, so they get plain text, which the forgiving parser handles. 429 rate limits are retried twice with
+back-off. Long runs are **compacted** (older steps folded into one summary line each) so free tiers with small token-per-minute limits keep working.
+
+## Opening and using anything
+- `open {target}`: any screen, sub-screen, panel or view by name (“atlas full screen”, “library tasks”, “ai settings”, “cloud sync”, “neural lab”…), or any
+  topic / course / Atlas item / path / task by name **or meaning**.
+- `ui_read` → `ui_controls` → `ui_click` / `ui_fill` / `ui_close`: read the current screen and use any visible button, field or menu the way you would
+  (top-most pop-up first). Buttons that delete, clear, reset, sign out… ask you first.
+- `search` and `atlas_search` use **meaning search** (see docs/ATLAS.md): plain English finds the right concept.
+- The prompt tells the model what is on screen right now.
+
+## Voice (talk mode)
+🎙 starts a hands-free conversation: listening → (you pause) → thinking → speaking → listening… It is half-duplex, so the mic is closed while Jarvis speaks
+and it never hears itself. While it speaks, tap the orb or ⏭ to interrupt and talk; ■ ends the conversation. The mic button is lit only while it is really
+listening. Errors (blocked mic, no recognition) end talk mode with a clear message instead of a mic that only *looks* on. Uses the browser’s speech
+recognition (Chrome/Edge, Android Chrome) and speech synthesis, with a watchdog for phones that never report the end of speech.

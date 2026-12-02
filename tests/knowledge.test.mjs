@@ -286,17 +286,35 @@ test('colour coding: every mode yields #RRGGBB; custom colours are validated and
   assert.equal(K.colorFor({ ...it, meta: { ...it.meta, tags: [] } }, 'tag'), K.TYPE_COLORS.note);
 });
 
-test('domains: AI parts, system design, DSA… are inferred from words, inherited from ancestors, overridable, and drive the colour', () => {
-  const root = mk('Interview prep', { type: 'area' }); const a = mk('Two pointers technique', { parent: root.id }); const b = mk('Design a URL shortener: sharding and caching', { parent: root.id });
+test('categories → subcategories: inferred from words, inherited from ancestors, overridable, colour families', () => {
+  const root = mk('Interview prep', { type: 'area' }); const a = mk('Two pointers technique', { parent: root.id }); const b = mk('Design a URL shortener with load balancing', { parent: root.id });
   const c = mk('Self-attention', { parent: root.id }); const d = mk('RAG pipelines', { parent: root.id }); const e = mk('Neural networks'); const f = mk('Linear algebra'); const g = mk('Misc thoughts', { parent: a.id });
-  const items = [root, a, b, c, d, e, f, g]; const dom = (x) => K.domainOf(items, x);
-  assert.deepEqual([a, b, c, d, e, f].map(dom), ['dsa', 'sysdesign', 'llm', 'agents', 'dl', 'math']);
-  assert.equal(dom(g), 'dsa', 'no words of its own → inherits from its parent');
-  assert.equal(dom(mk('Zebra')), 'other');
-  const forced = { ...c, meta: { ...c.meta, domain: 'career' } }; assert.equal(K.domainOf([root, forced], forced), 'career');
-  assert.equal(K.normalize({ ...c, meta: { ...c.meta, domain: 'nope' } }, c.id).meta.domain, '', 'unknown domains are dropped');
-  assert.equal(K.colorFor(b, 'domain', items), K.DOMAIN_BY.sysdesign.color); assert.notEqual(K.colorFor(a, 'domain', items), K.colorFor(b, 'domain', items));
-  assert.ok(K.DOMAINS.every((x) => /^#[0-9A-F]{6}$/.test(x.color)) && new Set(K.DOMAINS.map((x) => x.color)).size === K.DOMAINS.length, 'every domain has its own colour');
+  const h = mk('Kubernetes basics'); const i = mk('Postgres indexing');
+  const items = [root, a, b, c, d, e, f, g, h, i]; const cl = (x) => K.classify(items, x);
+  assert.deepEqual([a, b, c, d, e, f, h, i].map((x) => cl(x).sub), ['dsa', 'sysdesign', 'llm', 'agents', 'dl', 'math', 'containers', 'sd-data']);
+  assert.deepEqual([a, b, c, h].map((x) => cl(x).catName), ['DSA', 'System design', 'AI', 'Cloud & DevOps']);
+  assert.equal(cl(g).sub, 'dsa', 'no words of its own → inherits from its parent');
+  assert.equal(cl(mk('Zebra')).sub, 'other');
+  const forced = { ...c, meta: { ...c.meta, domain: 'career' } }; assert.equal(K.classify([root, forced], forced).sub, 'career');
+  const catOnly = { ...c, meta: { ...c.meta, domain: 'c-sd' } }; const co = K.classify([catOnly], catOnly); assert.equal(co.cat, 'c-sd'); assert.equal(co.sub, null); assert.equal(co.color, co.catColor);
+  assert.equal(K.normalize({ ...c, meta: { ...c.meta, domain: 'Bad Id!' } }, c.id).meta.domain, '', 'malformed ids are dropped');
+  // colour families: every sub is a shade of its category (close hue), and categories differ from each other
+  const hue = (hex) => { const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g2 = ((n >> 8) & 255) / 255, b2 = (n & 255) / 255, mx = Math.max(r, g2, b2), mn = Math.min(r, g2, b2), dd = mx - mn; if (!dd) return 0; let H = mx === r ? (g2 - b2) / dd : mx === g2 ? (b2 - r) / dd + 2 : (r - g2) / dd + 4; return ((H * 60) + 360) % 360; };
+  const T = K.taxonomy(); for (const n of T.node.values()) if (!n.general && n.cat !== 'c-other') { const dh = Math.abs(hue(n.color) - hue(n.catColor)); assert.ok(Math.min(dh, 360 - dh) < 30, n.id + ' is a shade of ' + n.catName); }
+  assert.equal(new Set(T.cats.map((x) => x.color)).size, T.cats.length);
+  assert.equal(K.colorFor(b, 'category', items), T.node.get('c-sd').color); assert.equal(K.colorFor(b, 'subcategory', items), T.node.get('sysdesign').color);
+  assert.notEqual(K.colorFor(c, 'subcategory', items), K.colorFor(d, 'subcategory', items), 'subcategories of one category are distinguishable');
+});
+
+test('your own taxonomy: new categories/subcategories, keywords and colours; invalid parts dropped; "other" always exists', () => {
+  const raw = { cats: [{ id: 'c-ai', name: 'AI', color: '#6c8cff', subs: [{ id: 'llm', name: 'LLMs' }, { id: 'robotics', name: 'Robotics', keywords: ['ROS', 'manipulator'] }] },
+    { id: 'c-fin', name: 'Finance', color: '#00cc88', keywords: ['stocks'], subs: [{ id: 'crypto', name: 'Crypto', color: '#123456', keywords: ['bitcoin'] }] }, { id: 'BAD ID', name: 'x', subs: [] }, { id: 'c-ai', name: 'dup' }] };
+  const T = K.taxonomy(raw); assert.deepEqual(T.cats.map((c) => c.id), ['c-ai', 'c-fin', 'c-other']); assert.ok(T.node.has('other'));
+  const x = mk('Intro to ROS'), y = mk('Bitcoin halving'), z = mk('Index stocks'), w = mk('Transformers'); const all = [x, y, z, w];
+  assert.equal(K.classify(all, x, raw).sub, 'robotics'); assert.equal(K.classify(all, y, raw).color, '#123456'); assert.equal(K.classify(all, z, raw).cat, 'c-fin'); assert.equal(K.classify(all, z, raw).sub, null);
+  assert.equal(K.classify(all, w, raw).sub, 'llm', 'built-in rules still apply to subcategories that exist');
+  assert.equal(K.classify([mk('Kubernetes')], mk('Kubernetes'), raw).sub, 'other', 'rules for removed subcategories are ignored');
+  assert.equal(K.cleanTaxonomy(null).cats.length, K.DEFAULT_TAXONOMY.cats.length);
 });
 
 test('full-screen layout: deterministic, finite, every card placed, and linked cards end up nearer than strangers', () => {
@@ -310,4 +328,16 @@ test('full-screen layout: deterministic, finite, every card placed, and linked c
   const web = Array.from({ length: 40 }, (_, i) => mk('card ' + i, { parent: i > 3 ? undefined : null })); web.forEach((x, i) => { if (i > 3) x.parent = web[i % 4].id; if (i > 10) x.rels = [{ to: web[i - 7].id, label: 'x' }]; }); noOverlap(K.layoutCards(web));
   const many = Array.from({ length: 300 }, (_, i) => mk('n' + i, { parent: i ? undefined : null })); const t0 = Date.now(); K.layoutCards(many); assert.ok(Date.now() - t0 < 3000, 'a 300-card layout is fast enough');
   assert.deepEqual(K.layoutCards([]), {});
+});
+
+test('group-by-category layout: every card inside its own region, regions never overlap; spacing option spreads cards out', () => {
+  const its = []; ['AI', 'SD', 'DSA'].forEach((g, gi) => { for (let i = 0; i < 6 + gi * 3; i++) its.push(mk(g + ' item ' + i, { meta: { tags: [g] } })); });
+  const { pos, regions } = K.layoutGroups(its, (x) => x.meta.tags[0], { order: ['SD'] });
+  assert.equal(regions[0].key, 'SD', 'preferred order respected'); assert.equal(Object.keys(pos).length, its.length);
+  for (const it of its) { const r = regions.find((g) => g.key === it.meta.tags[0]); const p = pos[it.id]; assert.ok(p.x - 84 >= r.x && p.x + 84 <= r.x + r.w && p.y - 32 >= r.y && p.y + 32 <= r.y + r.h, it.title + ' sits inside ' + r.key); }
+  for (let i = 0; i < regions.length; i++) for (let j = i + 1; j < regions.length; j++) { const a = regions[i], b = regions[j]; assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, 'regions overlap'); }
+  assert.deepEqual(K.layoutGroups(its, (x) => x.meta.tags[0]), K.layoutGroups(its, (x) => x.meta.tags[0]), 'deterministic');
+  const area = (L) => { const P = Object.values(L); return (Math.max(...P.map((p) => p.x)) - Math.min(...P.map((p) => p.x))) * (Math.max(...P.map((p) => p.y)) - Math.min(...P.map((p) => p.y))); };
+  const web = Array.from({ length: 24 }, (_, i) => mk('n' + i)); web.forEach((x, i) => { if (i) x.parent = web[Math.floor((i - 1) / 3)].id; });
+  assert.ok(area(K.layoutCards(web, { spread: 1.8 })) > area(K.layoutCards(web, { spread: 1 })) * 1.3, 'airy spacing uses more room');
 });

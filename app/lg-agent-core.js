@@ -201,12 +201,24 @@ ${FEWSHOT}${o.extra ? '\n' + o.extra : ''}`;
   /* ------------------------------------------------------------------ the loop */
   const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((y) => [y, x[y]])) : x));
   /** Drive `llm(messages)->text` through the tools until it says final. `ctx` is handed to every tool (and may hold confirm()). Never throws. */
-  async function run({ llm, reg, goal, history = [], system, maxSteps = 12, ctx = {}, onStep, maxObs = 1800, signal }) {
+  /** Keep the conversation small for small / rate-limited models: system + goal + the last few exchanges verbatim, older steps
+   *  folded into one line each ("step 2: atlas_search ok"). maxChars ≈ 4 chars per token. */
+  function compact(msgs, head, maxChars) {
+    const size = (m) => m.reduce((n, x) => n + String(x.content).length, 0); if (size(msgs) <= maxChars) return msgs;
+    const keepTail = 6; const pre = msgs.slice(0, head), mid = msgs.slice(head, Math.max(head, msgs.length - keepTail)), tail = msgs.slice(Math.max(head, msgs.length - keepTail));
+    const lines = []; for (let i = 0; i < mid.length; i++) { const m = mid[i]; if (m.role !== 'assistant') continue; const p = parseStep(m.content); const obs = mid[i + 1] && /^RESULT: /.test(mid[i + 1].content) ? mid[i + 1].content : '';
+      const ok = /"ok":true/.test(obs) ? 'ok' : /"ok":false/.test(obs) ? 'failed' : ''; if (p.kind === 'calls') lines.push(p.calls.map((c) => c.tool + ' ' + clip(stable(c.args || {}), 90)).join(' + ') + ' → ' + ok + (ok === 'ok' ? ' ' + clip(obs.replace(/^RESULT: /, ''), 140) : '')); }
+    const out = [...pre, ...(lines.length ? [{ role: 'user', content: 'EARLIER STEPS (summarised):\n' + lines.map((l, i) => (i + 1) + '. ' + l).join('\n') }, { role: 'assistant', content: '{"tool":"help","args":{}}' }, { role: 'user', content: 'RESULT: {"ok":true,"result":"continue from where you were"}' }] : []), ...tail];
+    // never start the tail with a dangling RESULT
+    return out;
+  }
+  async function run({ llm, reg, goal, history = [], system, maxSteps = 12, ctx = {}, onStep, maxObs = 1800, signal, maxChars = 24000 }) {
     const steps = []; const seen = new Map(); let badParse = 0, errRun = 0, prose = 0;
-    const msgs = [{ role: 'user', content: system || systemPrompt(reg, { maxSteps }) }, ...history, { role: 'user', content: String(goal) }];
+    let msgs = [{ role: 'user', content: system || systemPrompt(reg, { maxSteps }) }, ...history, { role: 'user', content: String(goal) }]; const head = msgs.length;
     const obs = (o) => { let s = stable(o); if (s.length > maxObs) s = s.slice(0, maxObs - 60) + `…(truncated, ${s.length - maxObs + 60} more chars; narrow the query or use limit)`; return 'RESULT: ' + s; };
     for (let i = 0; i < maxSteps; i++) {
       if (signal && signal.aborted) return { final: '(stopped)', steps, stopped: 'aborted' };
+      msgs = compact(msgs, head, maxChars);
       let raw; try { raw = await llm(msgs.map((m) => ({ ...m })), { step: i }); } catch (e) { return { final: '', steps, stopped: 'llm_error', error: String(e && e.message || e) }; }
       const p = parseStep(raw);
       if (p.kind === 'final') return { final: p.text, steps, stopped: 'final' };
@@ -233,5 +245,5 @@ ${FEWSHOT}${o.extra ? '\n' + o.extra : ''}`;
     return { final: steps.length ? `I ran out of steps (${maxSteps}). Done so far: ${steps.filter((s) => s.ok && s.write).map((s) => s.tool).join(', ') || 'nothing changed'}. Ask me to continue.` : 'I ran out of steps before finishing.', steps, stopped: 'max_steps' };
   }
 
-  return { lev, closest, resolveRef, makeRegistry, call, validate, parseStep, repairJson, systemPrompt, catalogLines, detail, run, norm, clip };
+  return { compact, lev, closest, resolveRef, makeRegistry, call, validate, parseStep, repairJson, systemPrompt, catalogLines, detail, run, norm, clip };
 });

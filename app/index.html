@@ -20,6 +20,9 @@
 <script src="lg-brain.js" defer></script>
 <script src="lg-knowledge-core.js"></script>
 <script src="lg-knowledge.js" defer></script>
+<script src="lg-semantic-core.js"></script>
+<script src="lg-semantic.js" defer></script>
+<script src="lg-close.js" defer></script>
 <script src="lg-agent-core.js"></script>
 <script src="lg-agent.js" defer></script>
 <script src="lg-scenes.js" defer></script>
@@ -1594,19 +1597,21 @@ function pickVoice(p){ const v = VOICE.voices.filter(z => /^en/i.test(z.lang)); 
 function jarvisVoice(){ const v = VOICE.voices; if (!v.length) return null; const pick = LS.get('voiceName.'+persona().id, '');
   if (pick) { const x = v.find(z => z.name === pick); if (x) return x; } return pickVoice(persona()); }
 const cleanSpeech = t => String(t||'').replace(/```[\s\S]*?```/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*#`_>|]/g, '').replace(/\n+/g, '. ').replace(/\s{2,}/g, ' ').trim();
-function setSpeaking(on){ VOICE.speaking = on; $('#orb').classList.toggle('live', on); }
+function setSpeaking(on){ VOICE.speaking = on; $('#orb').classList.toggle('live', on); if (S.talk) { if (on) { micStop(); if (TALK.phase !== 'speaking') talkPhase('speaking'); } } }
 function stopSpeech(){ try { window.speechSynthesis && speechSynthesis.cancel(); } catch(e){} try { S.tts && S.tts.stop && S.tts.stop(); } catch(e){} setSpeaking(false); }
 function say(text, force, pOverride){
   if (!(S.speak || force)) return Promise.resolve(); text = cleanSpeech(text).slice(0, 1800); if (!text) return Promise.resolve(); stopSpeech();
   const useDevice = (VOICE.mode === 'device' || !S.tts) && window.speechSynthesis && window.SpeechSynthesisUtterance;
   if (useDevice) return new Promise(res => {
     const parts = text.match(/[^.!?]+[.!?]*\s*/g) || [text]; const voice = jarvisVoice(); const P0 = persona(); previewP = null; let i = 0; setSpeaking(true);
-    const next = () => { if (i >= parts.length) { setSpeaking(false); res(); return; } const u = new SpeechSynthesisUtterance(parts[i++].trim());
+    let wd = 0; const done = () => { clearTimeout(wd); setSpeaking(false); res(); };
+    const next = () => { clearTimeout(wd); if (i >= parts.length || !VOICE.speaking) { done(); return; } const part = parts[i++].trim(); const u = new SpeechSynthesisUtterance(part);
+      wd = setTimeout(() => { mlog('tts watchdog: onend missing'); next(); }, 2500 + part.split(/\s+/).length * 600); // some phones never fire onend
       if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'en-GB';
       const P = P0; u.rate = Number(LS.get('voiceRate.'+P.id, P.rate)); u.pitch = Number(LS.get('voicePitch.'+P.id, P.pitch));
       // Phones (Android Chrome) often offer only a female voice. For male personas, deepen it so it sounds closer.
       if (P.sex === 'm' && !(voice && MALE.test(voice.name)) && LS.get('deepenVoice', true)) u.pitch = Math.max(0.35, u.pitch * 0.68);
-      u.onend = next; u.onerror = () => { setSpeaking(false); res(); }; speechSynthesis.speak(u); };
+      u.onend = next; u.onerror = () => done(); speechSynthesis.speak(u); };
     next(); });
   if (S.tts) { previewP = null; setSpeaking(true); return S.tts.speak(text, {voice: LS.get('claudeVoice', 'glassy'), rate: Math.max(0.7, Math.min(1.5, Number(LS.get('voiceRate.'+persona().id, persona().rate))))}).catch(() => {}).finally(() => setSpeaking(false)); }
   return Promise.resolve();
@@ -1857,7 +1862,7 @@ Categories: ${[...C('categories').values()].map(c => c.name).join(', ')}. Paths:
     S.feat = o.label === 'Brief me' ? 'Brief me' : 'Jarvis chat'; { const dT = estTok(SNAP) + 120, hT = estTok(JSON.stringify(history)), mT = estTok(text); S.featParts = {p: {'Instructions': Math.max(0, estTok(sys) - dT), 'Your app data': dT, 'Chat history': hT, 'Your message': mT, 'Image': img ? 1400 : 0}, deep: !!S.deep, img: !!img}; } const opts = {modelTier: o.tier || (S.deep ? 'complex' : S.eco ? 'quick' : 'default'), signal: jAbort.signal, cache: false, onText: ({text}) => { pending[1].content = splitActions(text).shown || '…'; render(); }};
     if (img) opts.images = [img];
     if (S.agent && window.LGAgent && !img) {
-      const llm = async (msgs) => (await S.sample(msgs, { modelTier: opts.modelTier, signal: jAbort.signal, cache: false })).text;
+      const llm = async (msgs) => { for (let t = 0; ; t++) { try { return (await S.sample(msgs, { modelTier: opts.modelTier, signal: jAbort.signal, cache: false, json: true, temperature: 0.2, maxTokens: 1200 })).text; } catch (e) { if (e && e.code === 'rate_limited' && t < 2 && !jAbort.signal.aborted) { pending[1].content = '⏳ provider is rate limiting, retrying…'; render(); await new Promise(r => setTimeout(r, 6000 * (t + 1))); continue; } throw e; } } };
       const ar = await window.LGAgent.ask({ text, history, llm, signal: jAbort.signal, user: profile().name, persona: P.style, memory: mem,
         onStep: (st) => { pending[1].content = (st.ok ? '▸ ' : '↻ ') + st.tool + '…'; render(); } });
       if (ar.stopped === 'llm_error' && !ar.steps.length) throw Object.assign(new Error(ar.error), { code: 'agent_llm' });
@@ -1871,7 +1876,8 @@ Categories: ${[...C('categories').values()].map(c => c.name).join(', ')}. Paths:
   const hids = HPEND.splice(0);
   const reply = {role:'assistant', content: (shown || failed || '…').replace(/\n{3,}/g, '\n\n').trim() + (shown && failed && failed !== '(stopped)' ? '\n\n*'+failed+'*' : ''), acts: did, sugg, at: nowIso(), ...(hids.length ? {hids} : {})};
   await saveThread([...thread(), userMsg, reply]); pending = null; S.jBusy = false; jAbort = null; render();
-  if (shown && (S.speak || o.speak)) say(shown, true).then(talkYourTurn); else talkYourTurn();
+  const spoken = shown || (failed && failed !== '(stopped)' ? failed : '');
+  if (spoken && (S.speak || o.speak || S.talk)) say(spoken, true).then(talkYourTurn); else talkYourTurn();
   if (JQ.length) { const [t2, o2] = JQ.shift(); setTimeout(() => jarvisAsk(t2, o2), 80); }
 }
 function briefMe(){ jarvisAsk(`Give me my spoken daily briefing in your own style: greet me for the time of day, what matters today (plan items, next course video, reviews due, anything overdue), one encouraging line on my progress, and the single first thing to do. 60-90 words, no lists, no Markdown, written to be read aloud.`, {label:'Brief me', speak:true}); }
@@ -1950,8 +1956,9 @@ function srStart(){ setupMH(); if (!SRC) { mlog('browser engine: not supported i
   srObj.lang = LS.get('dictLang', 'en-IN') || 'en-IN'; srObj.interimResults = true; srObj.continuous = true;
   srObj.onstart = () => { mlog('browser engine: listening (' + srObj.lang + ')'); MH.state({state:'listening'}); };
   srObj.onresult = e => { let fin = '', inter = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript; else inter += r[0].transcript; } if (fin) MH.final({text: fin}); else if (inter) MH.partial({text: inter}); };
-  srObj.onerror = e => { mlog('browser engine error: ' + e.error); if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('The browser engine is blocked inside this page. Switch to the Claude engine or use your keyboard mic.', 6000); else if (e.error === 'no-speech') toast('No speech heard. Check which microphone Chrome is using.', 5000); else if (e.error === 'audio-capture') toast('No microphone found by the browser.', 5000); };
-  srObj.onend = () => { mlog('browser engine: ended'); srObj = null; if (S.talk) { setTimeout(() => { if (S.talk && !srObj) srStart(); }, 400); return; } MH.state({state:'idle', reason:'stopped'}); };
+  srObj.onerror = e => { mlog('browser engine error: ' + e.error); if (e.error === 'aborted' || (S.talk && e.error === 'no-speech')) return; if (S.talk && (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture')) { talkStop(); toast(e.error === 'audio-capture' ? 'No microphone found. Talk mode is off.' : 'The microphone is blocked for this site. Allow it in the browser (lock icon → Microphone), then tap 🎙 again.', 7000); return; }
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('The browser engine is blocked inside this page. Switch to the Claude engine or use your keyboard mic.', 6000); else if (e.error === 'no-speech') toast('No speech heard. Check which microphone Chrome is using.', 5000); else if (e.error === 'audio-capture') toast('No microphone found by the browser.', 5000); };
+  srObj.onend = () => { mlog('browser engine: ended'); srObj = null; if (S.talk) { setTimeout(() => { if (S.talk && TALK.phase === 'listening' && !srObj && !VOICE.speaking) srStart(); }, 300); return; } MH.state({state:'idle', reason:'stopped'}); };
   MH.state({state:'starting'}); try { srObj.start(); } catch(e){ mlog('browser engine start failed: ' + e.message); srObj = null; MH.state({state:'idle', reason:'upstream_error'}); return false; } return true; }
 const MH = {};
 let dictWired = false;
@@ -1961,9 +1968,9 @@ function setupMH(){ if (MH.partial) return;
   MH.partial = ({text}) => { if (S.talk && (S.jBusy || VOICE.speaking)) { micPartial = ''; return; } if (text) gotWords(); mlog('partial: ' + String(text||'').slice(0, 60)); micPartial = text || ''; const el = $(micTarget); if (el) el.value = micText(); armSilence(); };
   MH.final = ({text}) => { if (S.talk && (S.jBusy || VOICE.speaking)) { micBase = ''; micPartial = ''; return; } if (text) gotWords(); mlog('final: ' + String(text||'').slice(0, 60)); micBase = micBase + (text || '') + ' '; micPartial = ''; const el = $(micTarget); if (el) el.value = micText(); armSilence(); };
   MH.state = ({state, reason}) => { mlog('state: ' + state + (reason ? ' (' + reason + ')' : '')); micState = state; micOn = state === 'listening' || state === 'starting';
-    $('#jMic').classList.toggle('on', micOn); $('#orb').classList.toggle('live', state === 'listening' || VOICE.speaking); $$('.tbMic').forEach(b => b.classList.toggle('on', micOn));
+    $('#jMic').classList.toggle('on', micOn && (!S.talk || TALK.phase === 'listening')); $('#orb').classList.toggle('live', state === 'listening' || VOICE.speaking); $$('.tbMic').forEach(b => b.classList.toggle('on', micOn));
     if (state === 'starting') micStatus('Starting the mic… (allow it if asked)');
-    else if (state === 'listening') micStatus('● Listening, speak now. I send it after a short pause.');
+    else if (state === 'listening') micStatus(S.talk ? '● Listening… speak, I answer after you pause.  (■ stops talk mode)' : '● Listening, speak now. I send it after a short pause.');
     else if (state === 'finishing') micStatus('Processing…');
     else { clearTimeout(micSilence); micStatus('');
       const txt = micText(); micBase = ''; micPartial = '';
@@ -2246,24 +2253,36 @@ tickClock(); setInterval(tickClock, 30000);
     const cx = W - 140, cy = 150, s = t/1000; g.strokeStyle = 'rgba(62,200,255,.07)'; g.lineWidth = 1; for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(cx, cy, 60 + k*34, s*(k%2 ? -.2 : .15) + k, s*(k%2 ? -.2 : .15) + k + 4.2); g.stroke(); } };
   requestAnimationFrame(frame); })();
 /* ============ TALK MODE ============ */
-S.talk = false; let talkWatch = 0, talkHeard = false, typeIdle = 0;
+/* Talk mode = a hands-free conversation loop, half-duplex so Jarvis never hears itself:
+   listening → (you pause) → thinking → speaking → listening → …   Tap the orb or 🎙 while it speaks to interrupt; ■ ends the conversation. */
+S.talk = false; let talkWatch = 0, talkHeard = false, typeIdle = 0; const TALK = { phase: 'off' };
 function gotWords(){ talkHeard = true; const b = $('#vtBanner'); if (b) b.hidden = true; }
-function talkToggle(){ if (S.talk) { talkStop(); return; }
-  (async () => { try { const p = await window.claude.use('permissions'); if (p) mlog('perm dictation=' + await p.state('dictation') + ' sample=' + await p.state('sample')); } catch(e){ mlog('perm check failed'); } })();
-  mlog('env: dict=' + !!S.dict + ' browserSR=' + !!SRC + ' ua=' + navigator.userAgent.slice(0, 90));
-  S.talk = true; talkHeard = false; S.speak = true; LS.set('speak', true); stopSpeech(); micTarget = '#jInput'; micBase = ''; micPartial = ''; openJarvis();
-  const eng = micEngine(); mlog('talk mode on · engine ' + eng);
-  if (eng === 'browser') { if (!srStart()) showVoiceTyping(); }
+function talkPhase(p){ TALK.phase = p; const m = $('#jMic'); if (m) { m.dataset.phase = p; m.classList.toggle('on', p === 'listening'); } $('#jarvis').dataset.talk = p;
+  if (p === 'thinking') micStatus('… Thinking'); else if (p === 'speaking') micStatus('🔊 Speaking — tap the orb to interrupt'); render(); }
+function talkListen(){ if (!S.talk) return; if (VOICE.speaking) stopSpeech(); micTarget = '#jInput'; micBase = ''; micPartial = ''; talkPhase('listening');
+  const eng = micEngine(); mlog('talk: listen · engine ' + eng);
+  if (eng === 'browser') { if (!srObj && !srStart()) showVoiceTyping(); }
   else if (eng === 'claude') S.dict.start(dictOpts()).catch(e => { mlog('talk start rejected: ' + (e && e.code)); if (S.talk) showVoiceTyping(); });
   else showVoiceTyping();
-  clearTimeout(talkWatch); talkWatch = setTimeout(() => { if (S.talk && !talkHeard) { mlog('no words in 9s → voice typing fallback'); showVoiceTyping(); } }, 9000);
-  micStatus('● Talk mode on. Just speak; I answer out loud. Tap ■ to stop.'); setTimeout(() => $('#jInput').focus(), 50); render(); }
-function talkStop(){ S.talk = false; clearTimeout(talkWatch); clearTimeout(micSilence); clearTimeout(typeIdle); micStop(); $('#vtBanner').hidden = true; micStatus(''); mlog('talk mode off'); render(); }
-function talkSend(){ const t = micText(); micBase = ''; micPartial = ''; $('#jInput').value = ''; if (t && !S.jBusy) jarvisAsk(t); }
+  micStatus('● Listening… speak, I answer after you pause.  (■ stops talk mode)'); }
+function talkToggle(){ if (S.talk) { if (TALK.phase === 'speaking' || VOICE.speaking) { stopSpeech(); talkListen(); return; } talkStop(); return; }
+  (async () => { try { const p = window.claude && await window.claude.use('permissions'); if (p) mlog('perm dictation=' + await p.state('dictation') + ' sample=' + await p.state('sample')); } catch(e){ mlog('perm check skipped'); } })();
+  mlog('env: dict=' + !!S.dict + ' browserSR=' + !!SRC + ' ua=' + navigator.userAgent.slice(0, 90));
+  if (micEngine() === 'none') { showVoiceTyping(); toast('This browser has no speech recognition. Chrome or Edge do; or use your keyboard’s mic key.', 6000); }
+  S.talk = true; talkHeard = false; S.speak = true; LS.set('speak', true); stopSpeech(); openJarvis();
+  try { window.speechSynthesis && speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch(e){} // unlock speech on phones (needs this tap)
+  talkListen();
+  clearTimeout(talkWatch); talkWatch = setTimeout(() => { if (S.talk && !talkHeard) { mlog('no words in 12s → voice typing hint'); showVoiceTyping(); } }, 12000);
+  setTimeout(() => $('#jInput').focus({preventScroll: true}), 50); render(); }
+function talkStop(){ S.talk = false; TALK.phase = 'off'; $('#jarvis').dataset.talk = 'off'; clearTimeout(talkWatch); clearTimeout(micSilence); clearTimeout(typeIdle); micStop(); stopSpeech(); $('#vtBanner').hidden = true; micStatus(''); mlog('talk mode off'); render(); }
+function talkSend(){ const t = micText(); micBase = ''; micPartial = ''; $('#jInput').value = ''; if (!t) return;
+  talkPhase('thinking'); micStop(); jarvisAsk(t); }
 function showVoiceTyping(){ const b = $('#vtBanner'); if (b) b.hidden = false; $('#jInput').focus(); }
-function talkYourTurn(){ if (!S.talk) return; micStatus('● Your turn. Speak (or voice-type); I send when you pause.'); $('#jInput').focus(); }
-$('#jInput').addEventListener('input', () => { if (!S.talk) return; gotWords(); clearTimeout(typeIdle); typeIdle = setTimeout(() => { const v = $('#jInput').value.trim(); if (v && S.talk && !S.jBusy) { $('#jInput').value = ''; jarvisAsk(v); } }, 2000); });
-renderers.push(function talkui_(){ const m = $('#jMic'); m.textContent = S.talk ? '■' : '🎙'; m.title = S.talk ? 'Stop talk mode' : 'Talk mode: hands-free conversation'; m.classList.toggle('on', S.talk); $('#jarvis').classList.toggle('talking', S.talk); });
+// called after every reply (spoken or not): back to listening
+function talkYourTurn(){ if (!S.talk) return; setTimeout(() => { if (S.talk && !VOICE.speaking && !S.jBusy) talkListen(); }, 250); }
+$('#orb') && $('#orb').addEventListener('click', () => { if (S.talk && (VOICE.speaking || TALK.phase === 'speaking')) { stopSpeech(); talkListen(); } });
+$('#jInput').addEventListener('input', () => { if (!S.talk) return; gotWords(); clearTimeout(typeIdle); typeIdle = setTimeout(() => { const v = $('#jInput').value.trim(); if (v && S.talk && !S.jBusy && TALK.phase === 'listening' && !micText()) { $('#jInput').value = ''; talkPhase('thinking'); micStop(); jarvisAsk(v); } }, 2000); });
+renderers.push(function talkui_(){ const m = $('#jMic'); m.textContent = !S.talk ? '🎙' : TALK.phase === 'speaking' ? '⏭' : '■'; m.title = !S.talk ? 'Talk mode: hands-free conversation' : TALK.phase === 'speaking' ? 'Interrupt and speak' : 'Stop talk mode'; m.classList.toggle('on', S.talk); $('#jarvis').classList.toggle('talking', S.talk); });
 
 /* ============ WATCHLIST ============ */
 const watchList = () => [...C('research').values()].filter(r => r.watchlist).sort((a,b) => String(a.created||'').localeCompare(String(b.created||'')));
@@ -2583,10 +2602,19 @@ function cmdSources(){
 function cmdScore(q, it){ const t = it.t.toLowerCase(), k = it.k.toLowerCase(); if (!q) return it.kind === 'Command' ? 1 : 0; let s = 0; for (const w of q.split(/\s+/)) { if (!w) continue; const i = t.indexOf(w); if (i >= 0) s += 3 + (i < 3 ? 2 : 0); else if (k.includes(w)) s += 1.5; else { let p = 0; for (const ch of w) { p = t.indexOf(ch, p); if (p < 0) return 0; p++; } s += 0.5; } } return s + (it.kind === 'Command' ? 0.6 : 0); }
 function cmdRender(){ const q = $('#cmdIn').value.trim().toLowerCase(); const all = cmdSources();
   CMD.items = all.map(it => ({it, s: cmdScore(q, it)})).filter(x => x.s > 0).sort((a,b) => b.s - a.s).slice(0, 9).map(x => x.it);
+  if (q.length > 2 && window.LGSemantic && window.LGSemantic.enabled()) cmdMeaning(q, all);
   if (q) CMD.items.push({t: '✦ Ask ' + aiName() + ': "' + $('#cmdIn').value.trim() + '"', k: '', kind: 'AI · uses tokens', run: () => { openJarvis(); jarvisAsk($('#cmdIn').value.trim()); }});
   CMD.i = Math.min(CMD.i, Math.max(0, CMD.items.length - 1));
   $('#cmdList').innerHTML = CMD.items.map((it, i) => `<button class="cmd-it ${i === CMD.i ? 'on' : ''}" data-i="${i}"><span>${esc(it.t)}</span><em>${esc(it.kind)}</em></button>`).join('') || '<div class="faint" style="padding:10px">No matches.</div>';
   $$('#cmdList .cmd-it').forEach(b => { b.onclick = () => cmdRun(+b.dataset.i); b.onmousemove = () => { if (CMD.i !== +b.dataset.i) { CMD.i = +b.dataset.i; $$('#cmdList .cmd-it').forEach((x, j) => x.classList.toggle('on', j === CMD.i)); } }; }); }
+let cmdSemSeq = 0, cmdSemT = 0;
+function cmdMeaning(q, all){ clearTimeout(cmdSemT); const my = ++cmdSemSeq; cmdSemT = setTimeout(async () => {
+  const docs = all.map((it, i) => ({ id: String(i), text: (it.t + '. ' + (it.k || '')).replace(/^[^\p{L}\p{N}]+/u, '') })); const r = await window.LGSemantic.search(q, docs, { limit: 6, wait: 6000 });
+  if (my !== cmdSemSeq || $('#cmd').hidden || $('#cmdIn').value.trim().toLowerCase() !== q || r.mode !== 'meaning') return;
+  const have = new Set(CMD.items.map(x => x.t)); const add = r.results.filter(x => x.why !== 'words').map(x => all[+x.id]).filter(it => it && !have.has(it.t)).slice(0, 5);
+  if (!add.length) return; const ask = CMD.items.pop(); CMD.items.push(...add.map(it => Object.assign({}, it, {kind: '≈ ' + it.kind})), ask);
+  $('#cmdList').innerHTML = CMD.items.map((it, i) => `<button class="cmd-it ${i === CMD.i ? 'on' : ''}" data-i="${i}"><span>${esc(it.t)}</span><em>${esc(it.kind)}</em></button>`).join('');
+  $$('#cmdList .cmd-it').forEach(b => { b.onclick = () => cmdRun(+b.dataset.i); }); }, 250); }
 function cmdRun(i){ const it = CMD.items[i]; if (!it) return; cmdClose(); setTimeout(() => it.run(), 30); }
 function cmdOpen(){ $('#cmd').hidden = false; $('#cmdIn').value = ''; CMD.i = 0; cmdRender(); setTimeout(() => $('#cmdIn').focus(), 20); }
 function cmdClose(){ $('#cmd').hidden = true; }

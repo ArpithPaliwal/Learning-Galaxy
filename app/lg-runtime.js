@@ -212,22 +212,28 @@
     return err('ai_error', label + ' request failed (' + status + '): ' + String(msg).slice(0, 240));
   }
   // Build the request for any protocol.
-  function buildRequest(c, model, msgs, images, maxTokens, stream) {
+  // gen: {json, temperature} — optional hints. json asks the provider for a JSON object (helps small models follow the agent protocol).
+  function buildRequest(c, model, msgs, images, maxTokens, stream, gen = {}) {
     const headers = { 'content-type': 'application/json' }; let url = c.base, body;
     const path = (c.adv.path || PATHS[c.protocol]).replace('{model}', encodeURIComponent(model));
     if (c.protocol === 'anthropic') {
       if (images.length) { const last = msgs[msgs.length - 1]; last.content = [...images.map((u) => { const m = /^data:([^;]+);base64,(.*)$/.exec(u) || []; return { type: 'image', source: { type: 'base64', media_type: m[1] || 'image/jpeg', data: m[2] || '' } }; }), { type: 'text', text: String(last.content) }]; }
       headers['anthropic-version'] = '2023-06-01'; headers['anthropic-dangerous-direct-browser-access'] = 'true';
       body = { model, max_tokens: maxTokens, messages: msgs, stream };
+      if (gen.temperature != null) body.temperature = gen.temperature;
       url += path;
     } else if (c.protocol === 'gemini') {
       const contents = msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.content) }] }));
       if (images.length) contents[contents.length - 1].parts.unshift(...images.map((u) => { const m = /^data:([^;]+);base64,(.*)$/.exec(u) || []; return { inline_data: { mime_type: m[1] || 'image/jpeg', data: m[2] || '' } }; }));
       body = { contents, generationConfig: { maxOutputTokens: maxTokens } };
+      if (gen.temperature != null) body.generationConfig.temperature = gen.temperature;
+      if (gen.json) body.generationConfig.responseMimeType = 'application/json';
       url += stream ? path.replace(':generateContent', ':streamGenerateContent') + '?alt=sse' : path;
     } else {
       if (images.length) { const last = msgs[msgs.length - 1]; last.content = [{ type: 'text', text: String(last.content) }, ...images.map((u) => ({ type: 'image_url', image_url: { url: u } }))]; }
       body = { model, messages: msgs, stream, max_tokens: maxTokens };
+      if (gen.temperature != null) body.temperature = gen.temperature;
+      if (gen.json && !(cfg.get('ai.noJsonMode', {}) || {})[c.provider + ':' + model]) body.response_format = { type: 'json_object' };
       url += path;
     }
     // auth
@@ -267,7 +273,8 @@
     const proxied = !!(cfg.get('ai.proxy', {}) || {})[c.provider] && !isLocal(c.base);
     const stream = typeof opts.onText === 'function' && !proxied;
     const maxTokens = opts.maxTokens || (tier === 'complex' ? 16000 : 8000);
-    const req = buildRequest(c, model, msgs, images, maxTokens, stream);
+    const gen = { json: !!opts.json, temperature: opts.temperature };
+    let req = buildRequest(c, model, msgs, images, maxTokens, stream, gen);
     let text = '';
     const tick = (t) => { if (!t) return; text += t; if (stream) { try { opts.onText({ text, delta: t }); } catch (e) {} } };
     try {
@@ -280,12 +287,18 @@
           if (navigator.onLine === false || isLocal(c.base)) throw e;
           // likely blocked by CORS: remember and retry through the relay (no streaming)
           cfg.set('ai.proxy', Object.assign({}, cfg.get('ai.proxy', {}) || {}, { [c.provider]: true }));
-          const req2 = buildRequest(c, model, normMsgs(input), images, maxTokens, false);
+          const req2 = buildRequest(c, model, normMsgs(input), images, maxTokens, false, gen);
           res = await viaProxy(req2, opts.signal);
           if (!res.ok) throw httpErr(res.status, await res.text(), c.label);
           text = textOf(c.protocol, await res.json()); if (typeof opts.onText === 'function') try { opts.onText({ text, delta: text }); } catch (x) {}
           return { text, route: 'proxy' };
         }
+      }
+      if (!res.ok && res.status === 400 && req.body && req.body.response_format) { // this model/provider has no JSON mode: remember and retry without it
+        const body400 = await res.text(); if (!/response_format|json/i.test(body400)) throw httpErr(400, body400, c.label);
+        cfg.set('ai.noJsonMode', Object.assign({}, cfg.get('ai.noJsonMode', {}) || {}, { [c.provider + ':' + model]: true }));
+        req = buildRequest(c, model, normMsgs(input), images, maxTokens, stream, gen);
+        res = proxied ? await viaProxy(req, opts.signal) : await fetch(req.url, { method: 'POST', signal: opts.signal, headers: req.headers, body: JSON.stringify(req.body) });
       }
       if (!res.ok) throw httpErr(res.status, await res.text(), c.label);
       if (stream) await readSSE(res, (ev) => tick(deltaOf(c.protocol, ev)));
@@ -312,6 +325,7 @@
     return v;
   };
   sample.limits = async () => ({ images: true });
+  sample._buildRequest = buildRequest;
 
   /* ---------- Supabase cloud sync (optional) ---------- */
   const Sync = (() => {

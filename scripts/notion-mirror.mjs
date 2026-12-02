@@ -34,6 +34,7 @@ export async function run({ env = process.env, fetchImpl = fetch, log = console.
   try {
     const rows = await sb(`/rest/v1/lg_docs?${q}&col=eq.knowledge&deleted=eq.false&select=path,data,updated&limit=10000`);
     const items = rows.filter((r) => r.data).map((r) => core.normalize({ ...r.data, updated: r.data.updated ?? r.updated }, r.path.split('/')[1]));
+    items.taxonomy = await sb(`/rest/v1/lg_docs?${q}&path=eq.meta/atlasTaxonomy&deleted=eq.false&select=data`).then((r) => (r && r[0] && r[0].data) || null).catch(() => null);
     const notion = createNotion(env.NOTION_TOKEN, fetchImpl, sleep ? { sleep } : {});
     const tot = { create: 0, update: 0, archive: 0, unchanged: 0 }; let out, rounds = 0;
     const maxOps = Number(env.MIRROR_MAX_OPS) || 25;

@@ -112,3 +112,12 @@ test('system prompt is compact enough for a small model and lists every tool onc
   const { reg } = world(); const p = A.systemPrompt(reg, { maxSteps: 12 });
   for (const n of reg.names()) assert.equal(p.split(n + '(').length - 1, 1, n); assert.ok(p.length < 4500, 'prompt length ' + p.length);
 });
+
+test('long runs are compacted for small models: older steps folded into a summary, recent ones verbatim, goal always kept', async () => {
+  let n = 0; const reg = A.makeRegistry([{ name: 'big', group: 'x', doc: '', args: { k: 'int' }, run: (a) => 'x'.repeat(1500) + a.k }]); const sizes = [];
+  const llm = async (msgs) => { sizes.push(msgs.reduce((t, m) => t + m.content.length, 0)); assert.equal(msgs[1].content, 'do it', 'goal kept'); n++; return n < 10 ? `{"tool":"big","args":{"k":${n}}}` : '{"final":"done"}'; };
+  const out = await A.run({ llm, reg, goal: 'do it', system: 'SYS', maxChars: 9000 }); assert.equal(out.final, 'done');
+  assert.ok(Math.max(...sizes) < 9000 + 2600, 'stays near the budget: ' + Math.max(...sizes));
+  const last = A.compact([{ role: 'user', content: 'SYS' }, { role: 'user', content: 'goal' }, ...Array.from({ length: 10 }, (_, i) => [{ role: 'assistant', content: `{"tool":"big","args":{"k":${i}}}` }, { role: 'user', content: 'RESULT: {"ok":true,"result":"' + 'y'.repeat(2000) + '"}' }]).flat()], 2, 5000);
+  assert.match(last[2].content, /EARLIER STEPS/); assert.match(last[2].content, /1\. big \{"k":0\} → ok/); assert.equal(last.length, 2 + 3 + 6);
+});

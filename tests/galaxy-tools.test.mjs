@@ -42,3 +42,9 @@ test('a sloppy small model can drive the headless tools through the same loop', 
   let i = 0; const out = await AC.run({ llm: async () => replies[Math.min(i++, 2)], reg, goal: 'add a task and a topic' });
   assert.equal(out.stopped, 'final'); assert.equal(Object.values(cols.tasks)[0].title, 'Read paper'); const tp = Object.values(cols.topics)[0]; assert.equal(tp.cat, 'c1'); assert.equal(tp.status, 'learning');
 });
+
+test('headless search understands everyday phrasing without a model', async () => {
+  const { store } = mem(); const reg = makeTools(store);
+  await run(reg, 'atlas_create', { title: 'Self-attention', notes: 'query key value' }); await run(reg, 'atlas_create', { title: 'Load balancing' });
+  const r = (await run(reg, 'atlas_search', { query: 'how do models decide which words to focus on' })).result; assert.equal(r[0].title, 'Self-attention'); assert.equal(r[0].match, 'concept');
+});

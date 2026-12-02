@@ -13,9 +13,13 @@
   const COL = { area: '#FFB547', topic: '#5EC8FF', concept: '#B48CFF', resource: '#3DDC97', project: '#FF7A90', note: '#9AA3C7' };
   const TYPE_NAME = { area: 'Area', topic: 'Topic', concept: 'Concept', resource: 'Resource', project: 'Project', note: 'Note' };
   const COLLECTION = Core.COLLECTION;
-  const colr = (x) => (x ? Core.colorFor(x, A.colorBy, A.map) : '#9AA3C7');
+  const colr = (x) => (x ? Core.colorFor(x, A.colorBy, A.map, A.tax) : '#9AA3C7');
+  const cls = (x) => Core.classify(A.map, x, A.tax);
+  const clsName = (c) => c.catName + (c.subName ? ' › ' + c.subName : '');
+  /** Category filter (chips): {cat, sub}. Empty = everything. */
+  const passF = (x) => { const f = A.filter; if (!f || !f.cat) return true; const c = cls(x); return c.cat === f.cat && (!f.sub || c.sub === f.sub); };
   const A = { sel: null, view: LS.get('knView', '2d'), pane: 'tree', q: '', collapsed: LS.get('knCollapsed', {}), cardType: 'all', cardSort: 'tree',
-    colorBy: LS.get('knColorBy', 'domain'), focus: false, lbl: true, items: [], map: new Map(), undo: [], best: null, web: [], webSeq: 0, hover: null, built: false, pend: new Map() };
+    colorBy: ((v) => (v === 'domain' ? 'subcategory' : v))(LS.get('knColorBy', 'category')), filter: LS.get('knFilter', { cat: '', sub: '' }), tax: null, focus: false, lbl: true, items: [], map: new Map(), undo: [], best: null, web: [], webSeq: 0, hover: null, built: false, pend: new Map() };
   window.LGAtlas = A;
   const short = (t) => String(t);
   const narrow = () => { const h = $('#knHost'); return !!h && h.clientWidth < 700; };
@@ -25,6 +29,8 @@
   function refresh() {
     A.items = [...C(COLLECTION).values()].map((d) => Core.normalize(d, d.id));
     A.map = Core.byId(A.items);
+    A.tax = Core.taxonomy(C('meta').get('atlasTaxonomy') || null);
+    if (A.filter.cat && !A.tax.node.has(A.filter.cat)) A.filter = { cat: '', sub: '' };
     if (A.sel && !A.map.has(A.sel)) A.sel = null;
   }
   const get = (id) => A.map.get(id);
@@ -136,6 +142,18 @@
 #knSvg,#knCv{touch-action:none}
 .v-2d #knSvg,.v-3d #knCv{display:block} .v-cards #knCards{display:block}
 #knCards{overflow:auto;padding:10px;background:var(--bg)}
+.kn-semb{margin-left:6px;font-size:11.5px!important;padding:2px 8px!important;min-height:0!important}.kn-semb.on{border-color:var(--good,#3ddc97);color:var(--good,#3ddc97)}
+.kn-cats{display:flex;flex-direction:column;gap:6px;margin:0 0 8px}
+.kn-crow{display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+.kn-cc{flex:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--fg-2);border-radius:999px;padding:5px 11px;font:600 12.5px var(--f-body,system-ui);cursor:pointer;min-height:32px}
+.kn-cc i{width:9px;height:9px;border-radius:50%;background:var(--cc)}.kn-cc span{color:var(--fg-3);font-weight:500}
+.kn-cc.on{border-color:var(--cc);background:color-mix(in srgb,var(--cc) 18%,var(--panel));color:var(--fg)}.kn-ccm{border-style:dashed}
+.kn-csub .kn-cc{font-weight:500;min-height:28px;padding:3px 10px}.kn-cnote{font-size:11.5px;color:var(--fg-3);align-self:center;white-space:nowrap}
+.kn-ctx{opacity:.5}
+.kn-cm{border:1px solid var(--line);border-left:5px solid var(--cc);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:5px}
+.kn-cm input[type=color]{width:38px;min-width:38px;height:34px;padding:2px;border-radius:8px}.kn-cms{padding-left:14px}
+.kn-freg{position:absolute;border-radius:22px;border:1.5px dashed color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 6%,transparent);pointer-events:none}
+.kn-freg span{position:absolute;left:16px;top:10px;font:700 15px var(--f-hud,system-ui);color:var(--c);letter-spacing:.02em}
 .kn-full{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;background:#1B1C23;color:#e8eaf8;font:14px/1.4 var(--f-body,system-ui,sans-serif)}
 .kn-fbar{display:flex;gap:8px;align-items:center;padding:8px 10px;background:#15161cE6;border-bottom:1px solid #2c2e3a;flex-wrap:wrap;padding-top:max(8px,env(safe-area-inset-top))}
 .kn-fbar input{flex:1;min-width:120px;max-width:320px}.kn-fbar select{width:auto;max-width:210px}
@@ -215,12 +233,13 @@
  <div class="kn-top"><h2>Atlas</h2><button class="b sm" id="knNb" title="Notion mirror status">Notion …</button><input class="kn-q" id="knQ" type="search" placeholder="Search notes — and discover new things…" autocomplete="off">
   <button class="b" id="knRv" title="Review what is due">🔁 Review</button><button class="b" id="knIn" title="Orphans, hubs, suggestions">📊 Insights</button><button class="b" id="knFs" title="Full-screen map with cards and connections">⛶ Full screen</button><button class="b" id="knCap" title="Quick capture to Inbox">⚡ Capture</button><button class="b" id="knUndo" title="Undo (Ctrl+Z)" disabled>↶</button><button class="b pri" id="knNew">＋ New</button><button class="b" id="knMenu" title="Export, backup, Notion mirror">⋯</button>
   <div class="kn-so" id="knSo"><div class="kn-ph"><b>Search</b><span id="knSq" style="color:var(--fg-3);font-size:12px"></span><button class="b sm" id="knSx">✕</button></div><div id="knSl"></div><div id="knSr"></div><div id="knSw"></div><div id="knSe"></div></div></div>
+ <div class="kn-cats" id="knCats"></div>
  <div class="kn-sub" id="knSub"><button class="b on" data-p="tree">🌳 Tree</button><button class="b" data-p="explore">🕸 Explore</button><button class="b" data-p="item">📝 Item</button></div>
  <div class="kn-main">
   <section class="kn-pane on" id="knTree"></section>
   <section class="kn-pane kn-stagebox kn-stage v-2d" id="knStage">
    <div class="kn-bar"><div class="kn-seg" id="knSeg"><button data-v="2d">🕸 2D</button><button data-v="3d">🧊 3D</button><button data-v="cards">🗂 Cards</button></div>
-    <select id="knCb" title="Colour coding" style="width:auto"><option value="domain">Colour: domain (AI parts, system design, DSA…)</option><option value="type">Colour: type</option><option value="status">Colour: status</option><option value="progress">Colour: progress</option><option value="tag">Colour: tag</option><option value="custom">Colour: my colours</option></select><button class="b kn-c23" id="knFocus">Focus: all</button><button class="b kn-c23" id="knLbl">Labels: on</button><button class="b kn-c2" id="knFit">Fit</button>
+    <select id="knCb" title="Colour coding" style="width:auto"><option value="category">Colour: category (AI, System design, Cloud…)</option><option value="subcategory">Colour: subcategory (shades)</option><option value="type">Colour: type</option><option value="status">Colour: status</option><option value="progress">Colour: progress</option><option value="tag">Colour: tag</option><option value="custom">Colour: my colours</option></select><button class="b kn-c23" id="knFocus">Focus: all</button><button class="b kn-c23" id="knLbl">Labels: on</button><button class="b kn-c2" id="knFit">Fit</button>
     <button class="b kn-c3" id="knAuto">Auto-rotate: on</button><label class="kn-c3" style="font-size:12px;color:var(--fg-3)" title="Rotation speed">⟳ <input type="range" id="knSpd" min="0" max="4" step="0.1" value="1" style="width:100px"> <span id="knSpdV">1.0×</span></label>
     <button class="b kn-c3" id="knDir">⇄ direction</button><button class="b kn-c3" id="knFx">✨ FX: on</button></div>
    <div class="kn-view"><svg id="knSvg"></svg><canvas id="knCv"></canvas><div id="knCards"></div><div class="kn-hint">hover a node for its card · drag to rotate · scroll / pinch to zoom</div><div class="kn-legend" id="knLeg"></div></div>
@@ -232,10 +251,55 @@
 
   /* ------------------------------------------------------------------ tree */
   const isDue = (x) => Core.isDue(x);
+  /* ----- category chips: pick a main category, then (optionally) one of its subcategories ----- */
+  if (window.LGSemantic) window.LGSemantic.onChange(() => { const b = $('#knSemT'); if (b) { const st = window.LGSemantic.status(); b.innerHTML = '🧠 ' + esc(window.LGSemantic.label().replace('Meaning search: ', 'Meaning: ')); b.classList.toggle('on', st.ready); } });
+  function drawCats() { const el = $('#knCats'); if (!el) return; const f = A.filter; const cnt = new Map(), scnt = new Map();
+    A.items.forEach((x) => { const c = cls(x); cnt.set(c.cat, (cnt.get(c.cat) || 0) + 1); const k = c.sub || c.cat; scnt.set(k, (scnt.get(k) || 0) + 1); });
+    const chip = (key, label, color, n, on, attr) => `<button class="kn-cc ${on ? 'on' : ''}" ${attr}="${esc(key)}" style="--cc:${color}"><i></i>${esc(label)}${n != null ? ` <span>${n}</span>` : ''}</button>`;
+    let h = `<div class="kn-crow">${chip('', 'All', 'var(--fg-3)', A.items.length, !f.cat, 'data-fc')}${A.tax.cats.filter((c) => cnt.has(c.id) || f.cat === c.id).map((c) => chip(c.id, c.name, c.color, cnt.get(c.id) || 0, f.cat === c.id, 'data-fc')).join('')}<button class="kn-cc kn-ccm" id="knCatM" title="Add, rename and recolour categories">⚙ Categories</button></div>`;
+    const cat = f.cat && A.tax.cats.find((c) => c.id === f.cat);
+    if (cat) { const subs = cat.subs.filter((x) => scnt.has(x.id) || f.sub === x.id); const gen = scnt.get(cat.id) || 0;
+      h += `<div class="kn-crow kn-csub">${chip('', 'All of ' + cat.name, cat.color, cnt.get(cat.id) || 0, !f.sub, 'data-fs')}${subs.map((x) => chip(x.id, x.name, A.tax.node.get(x.id).color, scnt.get(x.id) || 0, f.sub === x.id, 'data-fs')).join('')}${gen ? `<span class="kn-cnote">${gen} in ${esc(cat.name)} without a subcategory</span>` : ''}</div>`; }
+    el.innerHTML = h;
+    $$('[data-fc]', el).forEach((b) => b.onclick = () => setFilter(b.dataset.fc, ''));
+    $$('[data-fs]', el).forEach((b) => b.onclick = () => setFilter(A.filter.cat, b.dataset.fs));
+    $('#knCatM', el).onclick = catsModal; }
+  function setFilter(cat, sub) { A.filter = { cat: cat || '', sub: (cat && sub) || '' }; LS.set('knFilter', A.filter); drawAll(); if (FS) { layoutFull(false); drawFull(); fitFull(); } }
+
+  /* ----- manage categories (stored in the cloud doc meta/atlasTaxonomy; never touches items) ----- */
+  function catsModal() {
+    const draft = JSON.parse(JSON.stringify(A.tax.cats)); const used = new Map(); A.items.forEach((x) => { if (x.meta.domain) used.set(x.meta.domain, (used.get(x.meta.domain) || 0) + 1); });
+    const sid = (name, pre) => { let b = (pre + Core.slug(name || 'new')).slice(0, 34); let id = b, n = 2; const all = new Set(draft.flatMap((c) => [c.id, ...c.subs.map((x) => x.id)])); while (all.has(id)) id = b + '-' + n++; return id; };
+    const draw = () => { $('#knCmB').innerHTML = draft.map((c, ci) => { const sh = Core.shades(c.color, c.subs.length);
+      return `<div class="kn-cm" style="--cc:${c.color}"><div class="kn-row"><input type="color" value="${c.color}" data-cc="${ci}" title="Category colour"><input value="${esc(c.name)}" data-cn="${ci}" placeholder="Category name" style="font-weight:700"><button class="b sm" data-cu="${ci}" title="Move up" ${ci ? '' : 'disabled'}>↑</button><button class="b sm dng" data-cd="${ci}" title="Remove category">✕</button></div>
+        <input value="${esc((c.keywords || []).join(', '))}" data-ck="${ci}" placeholder="Extra keywords for this category (comma separated)" style="margin:4px 0;font-size:12.5px">
+        ${c.subs.map((x, si) => `<div class="kn-row kn-cms"><input type="color" value="${x.color || sh[si]}" data-sc="${ci}.${si}" title="Subcategory colour (shade of the category unless you change it)"><input value="${esc(x.name)}" data-sn="${ci}.${si}" placeholder="Subcategory"><input value="${esc((x.keywords || []).join(', '))}" data-sk="${ci}.${si}" placeholder="keywords…" style="font-size:12.5px"><button class="b sm dng" data-sd="${ci}.${si}" title="Remove subcategory">✕</button></div>`).join('')}
+        <button class="b sm" data-sa="${ci}">＋ Subcategory</button></div>`; }).join('') + '<button class="b" id="knCmAdd">＋ Main category</button>';
+      const P = (v) => v.split('.').map(Number), kws = (v) => v.split(',').map((t) => t.trim()).filter(Boolean);
+      $$('[data-cc]').forEach((e) => e.oninput = () => { draft[+e.dataset.cc].color = e.value.toUpperCase(); draft[+e.dataset.cc].subs.forEach((x) => { if (x._auto !== false) delete x.color; }); draw(); });
+      $$('[data-cn]').forEach((e) => e.oninput = () => { draft[+e.dataset.cn].name = e.value; });
+      $$('[data-ck]').forEach((e) => e.oninput = () => { draft[+e.dataset.ck].keywords = kws(e.value); });
+      $$('[data-sc]').forEach((e) => e.oninput = () => { const [a, b] = P(e.dataset.sc); draft[a].subs[b].color = e.value.toUpperCase(); draft[a].subs[b]._auto = false; });
+      $$('[data-sn]').forEach((e) => e.oninput = () => { const [a, b] = P(e.dataset.sn); draft[a].subs[b].name = e.value; });
+      $$('[data-sk]').forEach((e) => e.oninput = () => { const [a, b] = P(e.dataset.sk); draft[a].subs[b].keywords = kws(e.value); });
+      $$('[data-sa]').forEach((e) => e.onclick = () => { const c = draft[+e.dataset.sa]; c.subs.push({ id: sid('sub', 'u-'), name: '', keywords: [] }); draw(); });
+      $$('[data-sd]').forEach((e) => e.onclick = () => { const [a, b] = P(e.dataset.sd); const x = draft[a].subs[b]; if (x.id === 'other') return toast('“Other” is needed for unmatched items'); const n = used.get(x.id) || 0; if (n && !confirm(`${n} item(s) were put in “${x.name}” by hand. They will be re-sorted automatically (nothing is deleted). Remove it?`)) return; draft[a].subs.splice(b, 1); draw(); });
+      $$('[data-cd]').forEach((e) => e.onclick = () => { const c = draft[+e.dataset.cd]; if (c.subs.some((x) => x.id === 'other')) return toast('This category holds “Other”; rename it instead'); const n = [c.id, ...c.subs.map((x) => x.id)].reduce((a, id) => a + (used.get(id) || 0), 0); if (!confirm(`Remove “${c.name}” and its ${c.subs.length} subcategories?${n ? `\n${n} item(s) placed here by hand will be re-sorted automatically.` : ''} Nothing is deleted.`)) return; draft.splice(+e.dataset.cd, 1); draw(); });
+      $$('[data-cu]').forEach((e) => e.onclick = () => { const i = +e.dataset.cu; [draft[i - 1], draft[i]] = [draft[i], draft[i - 1]]; draw(); });
+      $('#knCmAdd').onclick = () => { draft.push({ id: sid('cat', 'c-'), name: 'New category', color: Core.PALETTE[draft.length % Core.PALETTE.length][1], subs: [], keywords: [] }); draw(); }; };
+    K.openModal(`<h3>Categories</h3><div style="font-size:12.5px;color:var(--fg-3)">Main categories and their subcategories. Subcategories are shades of their category’s colour. Items are sorted automatically from their words (plus your keywords), or by hand in the item editor.</div><div id="knCmB" class="kn" style="gap:10px"></div>
+      <div class="kn-row" style="justify-content:space-between;flex-wrap:wrap"><button class="b" id="knCmR">Reset to defaults</button><div class="kn-row"><button class="b" id="knCmX">Cancel</button><button class="b pri" id="knCmS">Save</button></div></div>`, () => {
+      draw(); $('#knCmX').onclick = () => K.closeModal();
+      $('#knCmR').onclick = () => { if (!confirm('Go back to the built-in categories? Your items are not changed.')) return; del('meta', 'atlasTaxonomy'); K.closeModal(); toast('Default categories restored'); };
+      $('#knCmS').onclick = () => { const cats = draft.map((c) => ({ id: c.id, name: (c.name || '').trim() || 'Untitled', color: c.color, keywords: c.keywords || [], subs: c.subs.filter((x) => (x.name || '').trim()).map((x) => ({ id: x.id, name: x.name.trim(), keywords: x.keywords || [], ...(x._auto === false && x.color ? { color: x.color } : {}) })) }));
+        put('meta', 'atlasTaxonomy', { cats, v: 1 }); K.closeModal(); toast('Categories saved — they sync to your other devices'); };
+    }); }
+
   function drawTree() {
     const p = $('#knTree'); const anyC = Object.values(A.collapsed).some(Boolean);
-    const node = (x) => { const k = kids(x.id), open = !A.collapsed[x.id];
-      return `<div><div class="kn-tn ${A.sel === x.id ? 'sel' : ''}" data-id="${esc(x.id)}" draggable="true"><span class="kn-tg" data-tg="${esc(x.id)}">${k.length ? (open ? '▾' : '▸') : '·'}</span><span class="kn-dot" style="background:${colr(x)}"></span><span class="kn-tt">${esc(x.title)}</span>${x.meta.pinned ? '<span style="color:var(--warn)">★</span>' : ''}${Core.relationCount(A.items, x.id) ? `<span class="kn-xl" title="cross-links">⇄ ${Core.relationCount(A.items, x.id)}</span>` : ''}</div>${k.length && open ? `<div class="kn-kids">${k.map(node).join('')}</div>` : ''}</div>`; };
+    const keep = A.filter.cat ? (() => { const s = new Set(); A.items.forEach((x) => { if (passF(x)) { s.add(x.id); Core.pathOf(A.items, x.id).forEach((a) => s.add(a.id)); } }); return s; })() : null;
+    const node = (x) => { if (keep && !keep.has(x.id)) return ''; const k = kids(x.id), open = !A.collapsed[x.id] || !!keep;
+      return `<div><div class="kn-tn ${A.sel === x.id ? 'sel' : ''} ${keep && !passF(x) ? 'kn-ctx' : ''}" data-id="${esc(x.id)}" draggable="true"><span class="kn-tg" data-tg="${esc(x.id)}">${k.length ? (open ? '▾' : '▸') : '·'}</span><span class="kn-dot" style="background:${colr(x)}"></span><span class="kn-tt">${esc(x.title)}</span>${x.meta.pinned ? '<span style="color:var(--warn)">★</span>' : ''}${Core.relationCount(A.items, x.id) ? `<span class="kn-xl" title="cross-links">⇄ ${Core.relationCount(A.items, x.id)}</span>` : ''}</div>${k.length && open ? `<div class="kn-kids">${k.map(node).join('')}</div>` : ''}</div>`; };
     p.innerHTML = `<div class="kn-ph"><b>Hierarchy</b><button class="b sm" id="knExp">${anyC ? 'Expand all' : 'Collapse all'}</button></div><div class="kn-sec">${kids(null).map(node).join('') || '<div class="kn-empty">No items yet.<br>Press ＋ New or ⚡ Capture,<br>or start from what you already track:<br><br><button class="b pri" id="knBrain">🧠 Start from my Brain</button></div>'}<div class="kn-root" id="knRoot">⤴ Drag an item here to move it to top level</div></div>`;
     let drag = null;
     $$('.kn-tn', p).forEach((e) => {
@@ -274,7 +338,7 @@
  <div style="font-size:11px;color:var(--fg-3)">ID <code>${esc(x.id)}</code> · stable; never changes when moved or renamed</div>
  <label class="kn-l">Title</label><input id="knT" value="${esc(x.title)}" maxlength="300">
  <div class="kn-row"><div style="flex:1"><label class="kn-l">Type</label><select id="knTy">${Core.TYPES.map((k) => `<option value="${k}" ${x.type === k ? 'selected' : ''}>${TYPE_NAME[k]}</option>`).join('')}</select></div><div style="flex:1"><label class="kn-l">Status</label><select id="knSt">${Core.STATUSES.map((s) => `<option ${x.meta.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
- <label class="kn-l">Domain <span style="color:var(--fg-3)">(colours the item in “Colour: domain”)</span></label><select id="knDom"><option value="">Auto — ${esc(Core.DOMAIN_BY[Core.domainOf(A.map, x)].name)}</option>${Core.DOMAINS.map((d) => `<option value="${d.id}" ${x.meta.domain === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
+ <label class="kn-l">Category › subcategory</label><select id="knDom"><option value="">Auto — ${esc(clsName(Core.classify(A.map, { ...x, meta: { ...x.meta, domain: '' } }, A.tax)))}</option>${A.tax.cats.map((c) => `<optgroup label="${esc(c.name)}"><option value="${esc(c.id)}" ${x.meta.domain === c.id ? 'selected' : ''}>${esc(c.name)} (whole category)</option>${c.subs.map((y) => `<option value="${esc(y.id)}" ${x.meta.domain === y.id ? 'selected' : ''}>${esc(c.name)} › ${esc(y.name)}</option>`).join('')}</optgroup>`).join('')}</select>
  <label class="kn-l">Colour <span style="color:var(--fg-3)">(shown when “Colour: my colours” is selected)</span></label><div class="kn-row" style="flex-wrap:wrap">${Core.PALETTE.map(([n, c]) => `<button class="b sm" data-col="${c}" title="${n}" style="width:28px;min-height:28px;padding:0;background:${c};${x.meta.color === c ? 'outline:2px solid var(--fg);' : ''}border-color:var(--line)"></button>`).join('')}<button class="b sm" data-col="" title="Automatic (use the type colour)">Auto</button></div>
  <label class="kn-l">Parent (its one place in the tree)</label><select id="knP"><option value="">— top level —</option>${opts.map((o) => `<option value="${esc(o.id)}" ${x.parent === o.id ? 'selected' : ''}>${esc(Core.pathOf(A.items, o.id).map((a) => a.title).join(' › '))}</option>`).join('')}</select>
  <label class="kn-l">Progress: <span id="knPv">${x.meta.progress}</span>%</label><input id="knPr" type="range" min="0" max="100" value="${x.meta.progress}">
@@ -332,7 +396,8 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   /* ------------------------------------------------------------------ 2D graph (SVG force layout) */
   const NS = 'http://www.w3.org/2000/svg'; const G = { nodes: [], by: {}, edges: [], nEls: [], eEls: [], v: { x: 0, y: 0, k: 1 }, raf: 0, alpha: 0, moved: false };
   const svgEl = (n, a = {}, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p && p.append(e); return e; };
-  function visible() { if (!A.focus || !A.sel || !get(A.sel)) return null; const v = new Set([A.sel]), x = get(A.sel); x.rels.forEach((r) => v.add(r.to)); Core.incoming(A.items, x.id).forEach((r) => v.add(r.from)); if (x.parent) v.add(x.parent); kids(x.id).forEach((k) => v.add(k.id)); return v; }
+  function visible() { const v = visibleFocus(); if (!A.filter.cat) return v; const f = new Set(A.items.filter(passF).map((x) => x.id)); if (A.sel) f.add(A.sel); return v ? new Set([...v].filter((id) => f.has(id))) : f; }
+  function visibleFocus() { if (!A.focus || !A.sel || !get(A.sel)) return null; const v = new Set([A.sel]), x = get(A.sel); x.rels.forEach((r) => v.add(r.to)); Core.incoming(A.items, x.id).forEach((r) => v.add(r.from)); if (x.parent) v.add(x.parent); kids(x.id).forEach((k) => v.add(k.id)); return v; }
   function edgesFor(items, byId) { const out = []; items.forEach((x) => { if (x.parent && byId[x.parent]) out.push({ a: x.parent, b: x.id, t: 'h' }); x.rels.forEach((r) => { if (byId[r.to]) out.push({ a: x.id, b: r.to, t: 'x', l: r.label }); }); return 0; }); return out; }
   function drawGraph(reheat = true) {
     if (A.view !== '2d') return; const svg = $('#knSvg'); const vs = visible(); const items = A.items.filter((x) => !vs || vs.has(x.id));
@@ -353,8 +418,11 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   }
   function relabel() { if (A.view === '2d') G.nEls.forEach(({ g, n }) => { const x = get(n.id); if (x) g.querySelector('text').textContent = x.title.slice(0, 26); }); }
   function relabelEdges() { if (A.view !== '2d') return; G.eEls.forEach(({ tx, e }) => { if (tx && e.t === 'x') { const a = get(e.a), r = a && a.rels.find((q) => q.to === e.b); if (r) tx.textContent = r.label; } }); }
+  function catLegend(m) { const by = new Map(); A.items.filter(passF).forEach((x) => { const c = cls(x); if (!by.has(c.cat)) by.set(c.cat, new Map()); const k = c.sub || c.cat; by.get(c.cat).set(k, (by.get(c.cat).get(k) || 0) + 1); });
+    return A.tax.cats.filter((c) => by.has(c.id)).map((c) => { const subs = by.get(c.id), n = [...subs.values()].reduce((a, b) => a + b, 0);
+      return m === 'category' ? `<span><i style="background:${c.color}"></i>${esc(c.name)} · ${n}</span>` : `<span style="color:${c.color};font-weight:700">${esc(c.name)}:</span>` + [...subs].map(([k, v]) => { const nd = A.tax.node.get(k); return `<span><i style="background:${nd.color}"></i>${esc(nd.general ? 'general' : nd.name)} · ${v}</span>`; }).join(''); }).join(''); }
   function legend() { const L = $('#knLeg'); const m = A.colorBy; let h = '';
-    if (m === 'domain') { const present = new Map(); A.items.forEach((x) => { const d = Core.domainOf(A.map, x); present.set(d, (present.get(d) || 0) + 1); }); h = Core.DOMAINS.filter((d) => present.has(d.id)).map((d) => `<span><i style="background:${d.color}"></i>${esc(d.name)} · ${present.get(d.id)}</span>`).join(''); }
+    if (m === 'category' || m === 'subcategory') h = catLegend(m);
     else if (m === 'type' || m === 'custom') h = Object.entries(TYPE_NAME).map(([k, v]) => `<span><i style="background:${COL[k]}"></i>${v}</span>`).join('') + (m === 'custom' ? '<span>(own colour wins)</span>' : '');
     else if (m === 'status') h = Object.entries(Core.STATUS_COLORS).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('');
     else if (m === 'progress') h = '<span style="display:flex;align-items:center;gap:6px">0% <i style="width:90px;height:8px;border-radius:4px;margin:0;background:linear-gradient(90deg,#E34B5E,#E6C84A,#4BD98E)"></i> 100%</span>';
@@ -452,7 +520,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   function hideHc() { const h = $('#knHc'); if (!h) return; h.style.display = 'none'; h.dataset.id = ''; T.hover = null; }
 
   /* ------------------------------------------------------------------ cards */
-  function cardFilter(x) { const f = A.cardType; if (f === 'all') return true; if (f === 'pinned') return x.meta.pinned; if (f === 'due') return isDue(x); if (f === 'inbox') { const ib = A.items.find((i) => i.meta.inbox); return !!ib && (x.id === ib.id || x.parent === ib.id); } return x.type === f; }
+  function cardFilter(x) { if (!passF(x)) return false; const f = A.cardType; if (f === 'all') return true; if (f === 'pinned') return x.meta.pinned; if (f === 'due') return isDue(x); if (f === 'inbox') { const ib = A.items.find((i) => i.meta.inbox); return !!ib && (x.id === ib.id || x.parent === ib.id); } return x.type === f; }
   function drawCards() { const c = $('#knCards'); if (!c) return; const keep = c.scrollTop; let list = A.cardSort === 'tree' ? Core.flat(A.items) : [...A.items]; list = list.filter(cardFilter);
     if (A.cardSort === 'links') list.sort((a, b) => Core.relationCount(A.items, b.id) - Core.relationCount(A.items, a.id)); else if (A.cardSort === 'progress') list.sort((a, b) => b.meta.progress - a.meta.progress); else if (A.cardSort === 'title') list.sort((a, b) => a.title.localeCompare(b.title)); else if (A.cardSort === 'recent') list.sort((a, b) => dt(b.updated) - dt(a.updated));
     const chip = (v, l) => `<button class="b kn-chp ${A.cardType === v ? 'on' : ''}" data-ct="${v}">${l}</button>`;
@@ -469,11 +537,19 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   let webTimer; const closeSearch = () => $('#knSo') && $('#knSo').classList.remove('show');
   const hl = (text, q) => { const s = esc(text); const w = Core.tokens(q).filter(Boolean); if (!w.length) return s; return s.replace(new RegExp('(' + w.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'ig'), '<mark>$1</mark>'); };
   function onQuery() { const q = $('#knQ').value.trim(); A.q = q; if (!q) return closeSearch();
-    $('#knSo').classList.add('show'); $('#knSq').textContent = '“' + q + '”'; localSearch(q);
+    $('#knSo').classList.add('show'); $('#knSq').innerHTML = '“' + esc(q) + '” ' + semBadge(); const tg = $('#knSemT'); if (tg) tg.onclick = () => { const L = window.LGSemantic; L.setEnabled(!L.enabled()); onQuery(); }; localSearch(q);
     $('#knSe').innerHTML = `<h3>Look elsewhere</h3><div style="display:flex;gap:6px;flex-wrap:wrap;padding:8px 10px 12px">${[['YouTube', 'https://www.youtube.com/results?search_query='], ['Google', 'https://www.google.com/search?q='], ['arXiv', 'https://arxiv.org/search/?searchtype=all&query='], ['Instagram', 'https://www.instagram.com/explore/search/keyword/?q=']].map(([n, u]) => `<a href="${u}${encodeURIComponent(q)}" target="_blank" rel="noopener noreferrer"><button class="b sm">${n} ↗</button></a>`).join('')}</div><div style="padding:0 10px 12px;color:var(--fg-3);font-size:12px">Found a video or post you like? Paste its link into an item's “Links” and it gets a preview.</div>`;
     clearTimeout(webTimer); if (q.length < 3) { $('#knSw').innerHTML = ''; return; }
     $('#knSw').innerHTML = '<h3>Discover — new in this area</h3><div class="kn-empty">Searching the web…</div>'; webTimer = setTimeout(() => webSearch(q), 400); }
-  function localSearch(q) { const res = Core.search(A.items, q); A.best = res[0] ? res[0].id : null;
+  const semDocs = () => A.items.map((x) => ({ id: x.id, text: window.LGSemCore ? window.LGSemCore.itemText(x) : x.title + '. ' + x.notes }));
+  const semBadge = () => { const L = window.LGSemantic; if (!L) return ''; const st = L.status(); return `<button class="b sm kn-semb ${st.ready ? 'on' : ''}" id="knSemT" title="Find notes by meaning, not just exact words. Free: a small model runs on this device (about 23 MB, downloaded once).">🧠 ${esc(L.label().replace('Meaning search: ', 'Meaning: '))}</button>`; };
+  let semSeq = 0;
+  async function meaningSearch(q, lex) { const L = window.LGSemantic; if (!L || !L.enabled()) return; const my = ++semSeq; const r = await L.search(q, semDocs(), { limit: 20, wait: 8000 }); if (my !== semSeq || A.q !== q || r.mode !== 'meaning') return;
+    const have = new Set(lex.map((x) => x.id)); const extra = r.results.filter((x) => !have.has(x.id) && x.why !== 'words' && get(x.id)); if (!extra.length) { const h = $('#knSl h3'); if (h) h.innerHTML += ' <small style="color:var(--fg-3)">· meaning ✓</small>'; return; }
+    if (!A.best) A.best = extra[0].id;
+    const box = document.createElement('div'); box.innerHTML = `<h3>Same meaning, different words (${extra.length})</h3>` + extra.slice(0, 12).map((r2) => { const x = get(r2.id); return `<div class="kn-sr" data-id="${esc(x.id)}"><span class="kn-dot" style="background:${colr(x)}"></span> <b>${esc(x.title)}</b><small>≈ ${r2.score > 0.6 ? 'strong' : r2.score > 0.4 ? 'good' : 'possible'} match by meaning · ${esc(clsName(cls(x)))}</small>${x.notes ? `<small>${esc(x.notes.slice(0, 120))}</small>` : ''}</div>`; }).join('');
+    const sl = $('#knSl'); if (!sl) return; const em = sl.querySelector('.kn-empty'); if (em) em.remove(); sl.append(box); $$('.kn-sr', box).forEach((e) => e.onclick = () => { closeSearch(); select(e.dataset.id, true); }); }
+  function localSearch(q) { const res = Core.search(A.items, q); A.best = res[0] ? res[0].id : null; meaningSearch(q, res);
     $('#knSl').innerHTML = `<h3>In your Atlas (${res.length})</h3>` + (res.length ? res.slice(0, 20).map((r) => { const x = get(r.id); return `<div class="kn-sr" data-id="${esc(x.id)}"><span class="kn-dot" style="background:${colr(x)}"></span> <b>${hl(x.title, q)}</b><small>${TYPE_NAME[x.type]} · ${esc(Core.pathOf(A.items, x.id).slice(0, -1).map((a) => a.title).join(' / ') || 'top level')} · ${r.titleHit ? 'title' : ''}${r.titleHit && r.noteHit ? ' + ' : ''}${r.noteHit ? 'notes' : ''} match</small>${r.snippet ? `<small>${hl(r.snippet, q)}</small>` : ''}</div>`; }).join('') : '<div class="kn-empty">Nothing yet — try the discoveries below.</div>');
     const rel = Core.related(A.items, res.map((r) => r.id));
     $('#knSr').innerHTML = rel.length ? '<h3>Related in your Atlas</h3>' + rel.map((r) => `<div class="kn-sr" data-id="${esc(r.id)}"><span class="kn-dot" style="background:${colr(get(r.id))}"></span> <b>${esc(get(r.id).title)}</b><small>${esc(r.why.slice(0, 2).join(' · '))}</small></div>`).join('') : '';
@@ -507,6 +583,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
    <div style="display:flex;gap:6px"><button class="b" id="knI" style="flex:1">⬆ Import a JSON backup…</button><input type="file" id="knIf" accept=".json,application/json" style="display:none"></div>
    <hr style="border:0;border-top:1px solid var(--line);width:100%"><b>Notion mirror</b><div style="font-size:12px;color:var(--fg-3)">One-way: Galaxy → Notion, into the “Galaxy Atlas (mirror)” section of your Book. It updates by itself every 15 minutes and shortly after you edit. Notion is never an editing source and nothing else in your Book is changed.</div>
    <div id="knNo" style="font-size:12.5px;color:var(--fg-2)">${nbText()}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="b pri" id="knNs">Mirror now</button><a href="https://github.com/${esc((window.LG && window.LG.GH && window.LG.GH.repo()) || 'ArpithPaliwal/Learning-Galaxy')}/actions/workflows/notion-mirror.yml" target="_blank" rel="noopener noreferrer"><button class="b">Runs on GitHub ↗</button></a></div>
+   <hr style="border:0;border-top:1px solid var(--line);width:100%"><b>Meaning search</b><div style="font-size:12px;color:var(--fg-3)">Find notes by what you mean, not exact words — in Atlas, full screen, Ctrl+K and Jarvis. Free and private: a small model (about 23 MB, downloaded once) runs on this device. Off = words only.</div><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="knSemC" ${window.LGSemantic && window.LGSemantic.enabled() ? 'checked' : ''} style="width:auto;min-height:0"> <span id="knSemL">${esc(window.LGSemantic ? window.LGSemantic.label() : 'not available')}</span></label>
    <hr style="border:0;border-top:1px solid var(--line);width:100%"><b>Research</b><div style="font-size:12px;color:var(--fg-3)">Claude Code searches the web + YouTube for resources for items that have few (a batch of up to 12 per run; weekly on Mondays too).</div><button class="b" id="knRa">🔎 Research all (Claude Code)</button>
    <hr style="border:0;border-top:1px solid var(--line);width:100%"><button class="b" id="knBr">🧠 Start from my Brain (links, never edits, your topics)</button>
    <div style="display:flex;justify-content:flex-end"><button class="b" id="knMx">Close</button></div></div>`, () => {
@@ -516,6 +593,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
     $('#knIf').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const { items, errors } = Core.parseBackup(await f.text()); if (errors.length && !items.length) return toast('Not a valid backup: ' + errors[0]);
       const plan = Core.mergeImport(A.items, items); const msg = `Import ${plan.create.length} new, update ${plan.update.length} (their older local versions are kept as "(previous)" copies), skip ${plan.skipped.length}${errors.length ? `, ${errors.length} unreadable` : ''}. Nothing is deleted.`;
       if (!confirm(msg)) return; plan.create.forEach((i) => { put(COLLECTION, i.id, dataOf(i)); }); plan.keep.forEach((i) => put(COLLECTION, i.id, dataOf(i))); plan.update.forEach((i) => put(COLLECTION, i.id, dataOf(i))); K.closeModal(); toast('Imported'); };
+    { const c = $('#knSemC'); if (c) c.onchange = () => { window.LGSemantic.setEnabled(c.checked); const off = window.LGSemantic.onChange(() => { const l = $('#knSemL'); if (l) l.textContent = window.LGSemantic.label(); else off(); }); }; }
     $('#knRa').onclick = async () => { try { const ok = await window.LG.GH.runWorkflow('atlas-research.yml', { scope: 'all' }); toast(ok ? 'Claude Code research started for the whole Atlas.' : 'Opened GitHub Actions: press Run workflow.'); } catch (e) { toast('Could not start: ' + e.message); } }; $('#knNs').onclick = () => mirrorNow($('#knNo')); $('#knBr').onclick = () => { K.closeModal(); startFromBrain(); }; $('#knMx').onclick = () => K.closeModal(); }); }
   /* ----- Notion mirror status + triggers (the mirror itself runs in GitHub Actions; the app only shows status and can ask for a run) ----- */
   const ago = (iso) => { const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
@@ -555,10 +633,10 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   function openFull() {
     if (FS) return; if (!A.items.length) return toast('Nothing to show yet — add an item first.');
     const ov = document.createElement('div'); ov.className = 'kn-full'; ov.id = 'knFull';
-    ov.innerHTML = `<div class="kn-fbar"><b>⌬ Atlas</b><input id="knFq" type="search" placeholder="Find a card…" autocomplete="off"><select id="knFcb" title="Colour coding">${$('#knCb').innerHTML}</select><button class="b sm" id="knFlb">Labels: on</button><button class="b sm" id="knFfit">Fit</button><button class="b sm" id="knFrl" title="Forget my card positions and re-arrange">Re-arrange</button><span id="knFinfo" style="color:var(--fg-3);font-size:12px"></span><button class="b sm" id="knFx2">✕ Exit</button></div>
+    ov.innerHTML = `<div class="kn-fbar"><b>⌬ Atlas</b><input id="knFq" type="search" placeholder="Find a card (words or meaning)…" autocomplete="off"><select id="knFcat" title="Show category"></select><select id="knFcb" title="Colour coding">${$('#knCb').innerHTML}</select><button class="b sm" id="knFgrp" title="Separate the map into one area per main category">▦ Group: on</button><select id="knFsp" title="Spacing between cards"><option value="0.85">Spacing: snug</option><option value="1">Spacing: normal</option><option value="1.35">Spacing: airy</option><option value="1.8">Spacing: very airy</option></select><button class="b sm" id="knFlb">Labels: on</button><button class="b sm" id="knFfit">Fit</button><button class="b sm" id="knFrl" title="Forget my card positions and re-arrange">Re-arrange</button><span id="knFinfo" style="color:var(--fg-3);font-size:12px"></span><button class="b sm" id="knFx2">✕ Exit</button></div>
       <div class="kn-fview" id="knFv"><div class="kn-fworld" id="knFw"><svg id="knFsvg" width="1" height="1"></svg><div id="knFcards"></div></div></div><div class="kn-leg2" id="knFl"></div>
       <div class="kn-fpanel" id="knFp" hidden></div>`;
-    document.body.append(ov); FS = { ov, v: { x: 0, y: 0, k: 1 }, pos: {}, sel: A.sel, lbl: true, q: '', saved: LS.get('knFullPos', {}) };
+    document.body.append(ov); FS = { ov, v: { x: 0, y: 0, k: 1 }, pos: {}, sel: A.sel, lbl: true, q: '', group: LS.get('knFullGroup', true), spread: LS.get('knFullSpread', 1.35), regions: [] }; FS.saved = LS.get(posKey(), {});
     $('#knFcb', ov).value = A.colorBy; layoutFull(false); drawFull(); fitFull();
     try { ov.requestFullscreen && ov.requestFullscreen().catch(() => {}); } catch (e) { /* the overlay itself already fills the window */ }
     const close = () => { if (!FS) return; document.removeEventListener('keydown', onKey, true); document.removeEventListener('fullscreenchange', onFs); try { document.fullscreenElement && document.exitFullscreen(); } catch (e) { /* ignore */ } ov.remove(); FS = null; drawAll(); };
@@ -566,26 +644,34 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
     const onFs = () => { if (!document.fullscreenElement && FS) close(); };
     document.addEventListener('keydown', onKey, true); document.addEventListener('fullscreenchange', onFs); FS.close = close;
     $('#knFx2', ov).onclick = close; $('#knFfit', ov).onclick = fitFull; $('#knFlb', ov).onclick = (e) => { FS.lbl = !FS.lbl; e.target.textContent = 'Labels: ' + (FS.lbl ? 'on' : 'off'); drawFull(); };
-    $('#knFrl', ov).onclick = () => { FS.saved = {}; LS.set('knFullPos', {}); layoutFull(true); drawFull(); fitFull(); };
+    $('#knFrl', ov).onclick = () => { FS.saved = {}; LS.set(posKey(), {}); layoutFull(true); drawFull(); fitFull(); };
+    const fc = $('#knFcat', ov); fc.innerHTML = `<option value="">All categories</option>` + A.tax.cats.map((c) => `<option value="${esc(c.id)}|">${esc(c.name)}</option>${c.subs.map((y) => `<option value="${esc(c.id)}|${esc(y.id)}">— ${esc(c.name)} › ${esc(y.name)}</option>`).join('')}`).join('');
+    fc.value = A.filter.cat ? A.filter.cat + '|' + (A.filter.sub || '') : ''; fc.onchange = () => { const [c, sb] = (fc.value || '|').split('|'); setFilter(c, sb); };
+    const gb = $('#knFgrp', ov); const syncG = () => { gb.textContent = '▦ Group: ' + (FS.group ? 'on' : 'off'); }; syncG(); gb.onclick = () => { FS.group = !FS.group; LS.set('knFullGroup', FS.group); syncG(); FS.saved = LS.get(posKey(), {}); layoutFull(false); drawFull(); fitFull(); };
+    const sp = $('#knFsp', ov); sp.value = String(FS.spread); sp.onchange = () => { FS.spread = +sp.value; LS.set('knFullSpread', FS.spread); FS.saved = LS.get(posKey(), {}); layoutFull(false); drawFull(); fitFull(); };
     $('#knFcb', ov).onchange = (e) => { A.colorBy = e.target.value; LS.set('knColorBy', A.colorBy); $('#knCb').value = A.colorBy; drawFull(); };
-    $('#knFq', ov).oninput = (e) => { FS.q = e.target.value.trim().toLowerCase(); paintFull(); };
-    $('#knFq', ov).onkeydown = (e) => { if (e.key === 'Enter' && FS.q) { const m = A.items.find((x) => (x.title + ' ' + x.notes).toLowerCase().includes(FS.q)); if (m) { FS.sel = m.id; centerOn(m.id); paintFull(); showFp(); } } else if (e.key === 'Escape') { e.target.value = ''; FS.q = ''; e.target.blur(); paintFull(); } };
+    let fqT = 0; $('#knFq', ov).oninput = (e) => { FS.q = e.target.value.trim().toLowerCase(); FS.semHits = null; paintFull(); clearTimeout(fqT); const q = FS.q; if (q.length > 2 && window.LGSemantic && window.LGSemantic.enabled()) fqT = setTimeout(async () => { const r = await window.LGSemantic.search(q, semDocs(), { limit: 25, wait: 8000 }); if (!FS || FS.q !== q || r.mode !== 'meaning') return; FS.semHits = new Set(r.results.map((x) => x.id)); paintFull(); }, 300); };
+    $('#knFq', ov).onkeydown = (e) => { if (e.key === 'Enter' && FS.q) { const m = A.items.find((x) => (x.title + ' ' + x.notes).toLowerCase().includes(FS.q)) || (FS.semHits && get([...FS.semHits][0])); if (m) { FS.sel = m.id; centerOn(m.id); paintFull(); showFp(); } } else if (e.key === 'Escape') { e.target.value = ''; FS.q = ''; e.target.blur(); paintFull(); } };
     panZoomFull();
   }
-  function layoutFull(force) { const L = Core.layoutCards(A.items, { w: FW, h: FH }); FS.pos = {}; A.items.forEach((x) => { FS.pos[x.id] = (!force && FS.saved[x.id]) || L[x.id]; }); }
+  const posKey = () => 'knFullPos.' + (FS && FS.group ? 'g' : 'f') + '.' + (FS ? FS.spread : 1); // your dragged positions are kept per layout mode
+  const fullItems = () => A.items.filter(passF);
+  function layoutFull(force) { const list = fullItems(); FS.regions = [];
+    let L; if (FS.group) { const g = Core.layoutGroups(list, (x) => cls(x).cat, { w: FW, h: FH, spread: FS.spread, order: A.tax.cats.map((c) => c.id) }); L = g.pos; FS.regions = g.regions; } else L = Core.layoutCards(list, { w: FW, h: FH, spread: FS.spread });
+    FS.pos = {}; list.forEach((x) => { FS.pos[x.id] = (!force && FS.saved[x.id]) || L[x.id]; }); }
   function drawFull() {
     const ov = FS.ov, cards = $('#knFcards', ov), svg = $('#knFsvg', ov); const sel = FS.sel && get(FS.sel) ? FS.sel : null;
-    cards.innerHTML = A.items.map((x) => { const p = FS.pos[x.id] || { x: 0, y: 0 }; const d = Core.DOMAIN_BY[Core.domainOf(A.map, x)];
+    const regs = FS.regions.map((r) => { const nd = A.tax.node.get(r.key) || { name: r.key, color: '#9AA3C7' }; return `<div class="kn-freg" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;--c:${nd.color}"><span>${esc(nd.name)} · ${r.count}</span></div>`; }).join('');
+    cards.innerHTML = regs + fullItems().map((x) => { const p = FS.pos[x.id] || { x: 0, y: 0 }; const d = { name: (() => { const c = cls(x); return c.subName || c.catName; })() };
       return `<div class="kn-fc" data-id="${esc(x.id)}" style="left:${p.x - FW / 2}px;top:${p.y - FH / 2}px;--c:${colr(x)}"><div class="kn-fct">${esc(x.title)}</div><div class="kn-fcm"><span>${TYPE_NAME[x.type]} · ${esc(d.name)}</span>${x.links.length ? `<span title="${x.links.length} resources">🔗${x.links.length}</span>` : ''}</div><div class="kn-fcp"><i style="width:${x.meta.progress}%"></i></div></div>`; }).join('');
     let e = '<defs><marker id="knFa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c58cff"/></marker></defs>';
     FS.edges = [];
-    for (const x of A.items) { if (x.parent && FS.pos[x.parent]) FS.edges.push({ a: x.parent, b: x.id, t: 'h' }); for (const r of x.rels) if (FS.pos[r.to]) FS.edges.push({ a: x.id, b: r.to, t: 'x', l: r.label }); }
+    for (const x of fullItems()) { if (x.parent && FS.pos[x.parent]) FS.edges.push({ a: x.parent, b: x.id, t: 'h' }); for (const r of x.rels) if (FS.pos[r.to]) FS.edges.push({ a: x.id, b: r.to, t: 'x', l: r.label }); }
     svg.innerHTML = e + FS.edges.map((ed, i) => `<g data-e="${i}"><path class="${ed.t === 'h' ? 'kn-eh' : 'kn-ex'}" ${ed.t === 'x' ? 'marker-end="url(#knFa)"' : ''}/>${ed.t === 'x' ? `<text class="kn-el">${esc(ed.l)}</text>` : ''}</g>`).join('');
     cards.querySelectorAll('.kn-fc').forEach((c) => c.addEventListener('pointerdown', (ev) => cardDown(ev, c)));
     cards.querySelectorAll('.kn-fc').forEach((c) => c.ondblclick = () => { const id = c.dataset.id; FS.close(); select(id, true); });
-    const pres = new Set(A.items.map((x) => Core.domainOf(A.map, x)));
-    $('#knFl', ov).innerHTML = A.colorBy === 'domain' ? Core.DOMAINS.filter((d) => pres.has(d.id)).map((d) => `<span><i style="background:${d.color}"></i>${esc(d.name)}</span>`).join('') : A.colorBy === 'type' || A.colorBy === 'custom' ? Object.entries(TYPE_NAME).map(([k, v]) => `<span><i style="background:${COL[k]}"></i>${v}</span>`).join('') : A.colorBy === 'status' ? Object.entries(Core.STATUS_COLORS).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('') : A.colorBy === 'progress' ? '<span>0% <i style="width:90px;height:8px;border-radius:4px;background:linear-gradient(90deg,#E34B5E,#E6C84A,#4BD98E)"></i> 100%</span>' : '<span>colour follows each item’s first tag</span>';
-    $('#knFinfo', ov).textContent = `${A.items.length} cards · ${A.items.reduce((n, x) => n + x.rels.length, 0)} links · drag cards · scroll to zoom · double-click opens`;
+    $('#knFl', ov).innerHTML = A.colorBy === 'category' || A.colorBy === 'subcategory' ? catLegend(A.colorBy) : A.colorBy === 'type' || A.colorBy === 'custom' ? Object.entries(TYPE_NAME).map(([k, v]) => `<span><i style="background:${COL[k]}"></i>${v}</span>`).join('') : A.colorBy === 'status' ? Object.entries(Core.STATUS_COLORS).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('') : A.colorBy === 'progress' ? '<span>0% <i style="width:90px;height:8px;border-radius:4px;background:linear-gradient(90deg,#E34B5E,#E6C84A,#4BD98E)"></i> 100%</span>' : '<span>colour follows each item’s first tag</span>';
+    $('#knFinfo', ov).textContent = `${fullItems().length} cards · ${FS.edges.filter((e) => e.t === 'x').length} links · drag cards · scroll to zoom · double-click opens`;
     paintFull(); showFp();
   }
   function edgePath(a, b) { const A1 = FS.pos[a], B1 = FS.pos[b]; const dx = B1.x - A1.x, dy = B1.y - A1.y; const sx = Math.abs(dx) / (FW / 2 + 1e-6), sy = Math.abs(dy) / (FH / 2 + 1e-6); const f = (m) => 1 / Math.max(m, 1e-6);
@@ -593,7 +679,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   function paintFull() {
     const ov = FS.ov, v = FS.v; $('#knFw', ov).style.transform = `translate(${v.x}px,${v.y}px) scale(${v.k})`; const view = $('#knFv', ov); view.style.backgroundSize = `${28 * v.k}px ${28 * v.k}px`; view.style.backgroundPosition = `${v.x}px ${v.y}px`; view.style.imageRendering = v.k >= 1.5 ? 'pixelated' : 'auto';
     const sel = FS.sel && get(FS.sel) ? FS.sel : null; const near = new Set(); if (sel) { near.add(sel); const x = get(sel); if (x.parent) near.add(x.parent); A.items.forEach((o) => { if (o.parent === sel) near.add(o.id); }); x.rels.forEach((r) => near.add(r.to)); Core.incoming(A.items, sel).forEach((r) => near.add(r.from)); }
-    const q = FS.q; const hit = (x) => !q || (x.title + ' ' + x.notes + ' ' + x.meta.tags.join(' ')).toLowerCase().includes(q);
+    const q = FS.q; const hit = (x) => !q || (x.title + ' ' + x.notes + ' ' + x.meta.tags.join(' ')).toLowerCase().includes(q) || !!(FS.semHits && FS.semHits.has(x.id));
     ov.querySelectorAll('.kn-fc').forEach((c) => { const x = get(c.dataset.id); const dim = (sel && !near.has(x.id)) || !hit(x); c.classList.toggle('dim', !!dim); c.classList.toggle('sel', x.id === sel); c.classList.toggle('hit', !!q && hit(x)); });
     ov.querySelectorAll('[data-e]').forEach((g) => { const ed = FS.edges[+g.dataset.e]; const pth = edgePath(ed.a, ed.b); const path = g.querySelector('path'); path.setAttribute('d', pth.d);
       const on = sel && (ed.a === sel || ed.b === sel); const dim = sel && !on; g.style.opacity = dim ? 0.12 : 1; path.style.stroke = ed.t === 'h' ? colr(get(ed.a)) : ''; path.style.strokeWidth = on ? 2.6 : ed.t === 'h' ? 1.6 : 1.3; path.style.strokeOpacity = ed.t === 'h' && !on ? 0.5 : 1;
@@ -601,7 +687,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   }
   function fitFull() { const view = $('#knFv', FS.ov), W = view.clientWidth, H = view.clientHeight; const P = Object.values(FS.pos); if (!P.length) return; const x0 = Math.min(...P.map((p) => p.x)) - FW, x1 = Math.max(...P.map((p) => p.x)) + FW, y0 = Math.min(...P.map((p) => p.y)) - FH * 1.5, y1 = Math.max(...P.map((p) => p.y)) + FH * 1.5; const k = Math.max(0.15, Math.min(W / (x1 - x0), H / (y1 - y0), 1.3)); FS.v = { k, x: W / 2 - k * (x0 + x1) / 2, y: H / 2 - k * (y0 + y1) / 2 }; paintFull(); }
   function centerOn(id) { const view = $('#knFv', FS.ov), p = FS.pos[id]; if (!p) return; const k = Math.max(FS.v.k, 0.9); FS.v = { k, x: view.clientWidth / 2 - k * p.x, y: view.clientHeight / 2 - k * p.y }; paintFull(); }
-  function showFp() { const fp = $('#knFp', FS.ov), x = FS.sel && get(FS.sel); if (!x) { fp.hidden = true; FS.ov.classList.remove('hasfp'); return; } const d = Core.DOMAIN_BY[Core.domainOf(A.map, x)]; const inc = Core.incoming(A.items, x.id);
+  function showFp() { const fp = $('#knFp', FS.ov), x = FS.sel && get(FS.sel); if (!x) { fp.hidden = true; FS.ov.classList.remove('hasfp'); return; } const d = { name: clsName(cls(x)) }; const inc = Core.incoming(A.items, x.id);
     FS.ov.classList.add('hasfp'); fp.hidden = false; fp.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><span class="kn-dot" style="background:${colr(x)}"></span><b style="flex:1;min-width:0">${esc(x.title)}</b><button class="b sm" id="knFpx">✕</button></div><div style="font-size:12px;color:var(--fg-3)">${TYPE_NAME[x.type]} · ${esc(d.name)} · ${x.meta.status} · ${x.meta.progress}%</div>${x.notes ? `<div style="margin:6px 0;max-height:88px;overflow:auto;white-space:pre-wrap;font-size:13px;color:var(--fg-2)">${esc(x.notes.slice(0, 400))}</div>` : ''}
       <div style="font-size:12px">${x.rels.map((r) => `<span class="kn-chip" data-j="${esc(r.to)}"><i>${esc(r.label)}</i> → ${esc((get(r.to) || {}).title || '?')}</span>`).join('')}${inc.map((r) => `<span class="kn-chip" data-j="${esc(r.from)}">${esc((get(r.from) || {}).title || '?')} <i>${esc(r.label)}</i> →</span>`).join('')}</div>
       ${x.links.length ? `<div style="font-size:12px;margin-top:4px">${x.links.slice(0, 4).map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label || l.url).slice(0, 40)}</a>`).join(' · ')}</div>` : ''}
@@ -610,7 +696,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
     fp.querySelectorAll('[data-j]').forEach((c) => c.onclick = () => { FS.sel = c.dataset.j; centerOn(c.dataset.j); showFp(); }); }
   function cardDown(ev, c) { if (ev.button) return; ev.stopPropagation(); const id = c.dataset.id, st = { x: ev.clientX, y: ev.clientY }, p0 = { ...FS.pos[id] }; let moved = false; c.setPointerCapture(ev.pointerId);
     const mv = (e) => { const dx = (e.clientX - st.x) / FS.v.k, dy = (e.clientY - st.y) / FS.v.k; if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 4) moved = true; if (moved) { FS.pos[id] = { x: Math.round(p0.x + dx), y: Math.round(p0.y + dy) }; c.style.left = FS.pos[id].x - FW / 2 + 'px'; c.style.top = FS.pos[id].y - FH / 2 + 'px'; paintFull(); } };
-    const up = () => { c.removeEventListener('pointermove', mv); c.removeEventListener('pointerup', up); c.removeEventListener('pointercancel', up); if (moved) { FS.saved[id] = FS.pos[id]; LS.set('knFullPos', FS.saved); } else { FS.sel = FS.sel === id ? null : id; A.sel = id; paintFull(); showFp(); } };
+    const up = () => { c.removeEventListener('pointermove', mv); c.removeEventListener('pointerup', up); c.removeEventListener('pointercancel', up); if (moved) { FS.saved[id] = FS.pos[id]; LS.set(posKey(), FS.saved); } else { FS.sel = FS.sel === id ? null : id; A.sel = id; paintFull(); showFp(); } };
     c.addEventListener('pointermove', mv); c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); }
   function panZoomFull() { const view = $('#knFv', FS.ov); const ptrs = new Map(); const rect = () => view.getBoundingClientRect(); const pt = (e) => { const r = rect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const zoomAt = (x, y, f) => { const v = FS.v, k = Math.max(0.12, Math.min(3, v.k * f)); f = k / v.k; v.x = x - (x - v.x) * f; v.y = y - (y - v.y) * f; v.k = k; };
@@ -628,7 +714,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   const sigOf = () => A.items.map((x) => x.id + '|' + x.parent + '|' + x.type + '|' + x.rels.map((r) => r.to + '>' + r.label).join(',')).join(';');
   function drawView() { A.sig = sigOf(); const st = $('#knStage'); ['2d', '3d', 'cards'].forEach((v) => st.classList.toggle('v-' + v, A.view === v)); $$('#knSeg button').forEach((b) => b.classList.toggle('on', b.dataset.v === A.view)); cancelAnimationFrame(T.raf); hideHc();
     if (A.view === '2d') drawGraph(true); else if (A.view === '3d') { build3d(); legend(); start3(); } else drawCards(); }
-  function drawAll() { drawTree(); drawItem(); drawView(); }
+  function drawAll() { drawCats(); drawTree(); drawItem(); drawView(); }
   function syncUi() { $('#knSpd').value = ui.speed; $('#knSpdV').textContent = Number(ui.speed).toFixed(1) + '×'; $('#knFx').textContent = '✨ FX: ' + (ui.fx ? 'on' : 'off'); $('#knAuto').textContent = 'Auto-rotate: ' + (ui.auto ? 'on' : 'off'); }
   function wire() {
     $('#knQ').addEventListener('input', onQuery); $('#knQ').addEventListener('focus', () => { if ($('#knQ').value.trim()) $('#knSo').classList.add('show'); });
@@ -649,13 +735,14 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   K.renderers.push(function atlas_() {
     if (S.tab !== 'atlas') { cancelAnimationFrame(T.raf); hideHc(); return; }
     shell(); if (!A.built) return; refresh();
-    drawTree(); drawItem();
+    if (window.LGSemantic && A.items.length && A.primed !== A.items.length) { A.primed = A.items.length; window.LGSemantic.prime(semDocs()); }
+    drawCats(); drawTree(); drawItem();
     const sig = sigOf();
     if (A.view === 'cards') drawCards();
     else if (sig !== A.sig) { A.sig = sig; if (A.view === '2d') drawGraph(true); else { build3d(); start3(); } }
     else if (A.view === '2d') { relabel(); relabelEdges(); }
     else if (!T.raf) start3();
     updUndo(); nbBadge(); autoMirror(); const rv = $('#knRv'); if (rv) rv.textContent = '🔁 Review' + (A.items.filter(isDue).length ? ' (' + A.items.filter(isDue).length + ')' : ''); });
-  A.api = { refresh, create, edit, editMany, remove, undo, capture, select, setView, get, Core };
+  A.api = { refresh, create, edit, editMany, remove, undo, capture, select, setView, get, Core, setFilter, openFull };
   render();
 })();

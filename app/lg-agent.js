@@ -17,6 +17,67 @@
   const KINDS = 'topic|course|task|path|problem|category';
   const lite = (kind, x) => kind === 'course' ? { id: x.id, title: clip(x.title || x.ask, 80), status: x.status } : kind === 'task' ? { id: x.id, title: clip(x.title, 80), due: x.due || '', done: !!x.done } : kind === 'category' ? { id: x.id, title: x.name } : { id: x.id, title: clip(x.title || x.name || x.q, 80), status: x.status, cat: x.cat };
 
+  /* ---------- meaning search over everything (falls back to words + concepts when the model is off/not ready) ---------- */
+  const SEM = () => window.LGSemantic;
+  function allDocs(kinds) { const want = kinds && kinds.length ? kinds : ['atlas', 'topic', 'course', 'task', 'path'], out = [];
+    if (want.includes('atlas')) for (const x of items()) out.push({ id: 'atlas:' + x.id, kind: 'atlas', ref: x, text: SEM() ? SEM().core.itemText(x) : x.title + '. ' + x.notes });
+    for (const k of ['topic', 'course', 'task', 'path']) if (want.includes(k)) for (const x of lib(k)) if (!x.hidden) out.push({ id: k + ':' + x.id, kind: k, ref: x, text: [x.title || x.ask || x.name, x.why, x.summary, typeof x.explain === 'string' ? x.explain.slice(0, 300) : ''].filter(Boolean).join('. ') });
+    return out; }
+  async function findAnything(query, kinds, limit) { const docs = allDocs(kinds); const by = new Map(docs.map((d) => [d.id, d]));
+    const r = SEM() ? await SEM().search(query, docs, { limit, wait: 4000 }) : { mode: 'words', results: window.LGSemCore ? window.LGSemCore.rank(query, docs, { limit }) : [] };
+    return { mode: r.mode, results: r.results.map((x) => { const d = by.get(x.id); return { kind: d.kind, ...(d.kind === 'atlas' ? brief(d.ref) : lite(d.kind, d.ref)), match: x.why, score: x.score }; }) }; }
+
+  /* ---------- navigation: every place in the app has a name (and aliases) ---------- */
+  const tabBtn = (t) => document.querySelector(`#tabs [data-tab="${t}"]`);
+  const clickSel = (sel, after) => () => { const b = document.querySelector(sel); if (!b) return { ok: false, error: 'That control is not on screen right now.', hint: 'Open its screen first (e.g. open "atlas").' }; b.click(); return after || 'opened'; };
+  const atlasThen = (fn) => async () => { H().setTab('atlas'); await new Promise((r) => setTimeout(r, 350)); return fn(); };
+  const lib2 = (sub) => () => legacy({ type: 'open', screen: 'library', sub });
+  const PLACES = [
+    ['today', 'today home dashboard plan', () => { H().setTab('today'); return 'opened Today'; }],
+    ['brain', 'brain skill map galaxy kanban topics graph 3d brain', () => { H().setTab('galaxy'); return 'opened Brain'; }],
+    ['radar', 'radar news feed updates', () => { H().setTab('radar'); return 'opened Radar'; }],
+    ['courses', 'courses videos learning courses', () => legacy({ type: 'open', screen: 'courses' })],
+    ['library', 'library', () => { H().setTab('library'); return 'opened Library'; }],
+    ['library topics', 'topics list', lib2('topics')], ['library paths', 'paths kits roadmaps', lib2('paths')], ['library research', 'research reports', lib2('research')],
+    ['library dsa', 'dsa problems leetcode practice', lib2('dsa')], ['library news', 'news articles', lib2('news')], ['library tasks', 'tasks todo to-do list', lib2('tasks')],
+    ['library buckets', 'buckets collections', lib2('buckets')], ['library instagram', 'instagram links reels', lib2('instagram')], ['library videos', 'videos youtube saved videos', lib2('videos')],
+    ['atlas', 'atlas knowledge notes tree', () => { H().setTab('atlas'); return 'opened Atlas'; }],
+    ['atlas full screen', 'atlas full screen map fullscreen cards connections', atlasThen(clickSel('#knFs', 'opened the full-screen Atlas map'))],
+    ['atlas 2d graph', 'atlas graph 2d', atlasThen(clickSel('#knSeg [data-v="2d"]', 'showing the 2D graph'))],
+    ['atlas 3d', 'atlas 3d rotate galaxy', atlasThen(clickSel('#knSeg [data-v="3d"]', 'showing the 3D view'))],
+    ['atlas cards', 'atlas cards grid', atlasThen(clickSel('#knSeg [data-v="cards"]', 'showing cards'))],
+    ['atlas insights', 'insights orphans hubs stats', atlasThen(clickSel('#knIn'))], ['atlas review', 'atlas review due spaced', atlasThen(clickSel('#knRv'))],
+    ['atlas categories', 'categories manage colours colors taxonomy', atlasThen(clickSel('#knCatM'))], ['atlas capture', 'capture quick add inbox', atlasThen(clickSel('#knCap'))],
+    ['atlas menu', 'atlas export backup notion menu', atlasThen(clickSel('#knMenu'))],
+    ['settings', 'settings profile preferences', clickSel('#settingsBtn')],
+    ['app panel', 'app panel overview', () => { window.LG.openPanel('home'); return 'opened'; }], ['ai settings', 'ai brain provider key model groq', () => { window.LG.openPanel('ai'); return 'opened AI brain settings'; }],
+    ['cloud sync', 'cloud sync sign in supabase account', () => { window.LG.openPanel('sync'); return 'opened Cloud sync'; }], ['request a feature', 'build feature request builder github', () => { window.LG.openPanel('build'); return 'opened'; }],
+    ['data', 'data backup export import', () => { window.LG.openPanel('data'); return 'opened'; }],
+    ['command bar', 'command bar search palette ctrl k', () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); return 'opened'; }],
+    ['neural lab', 'lab neural network playground', () => legacy({ type: 'lab' })], ['attention visualiser', 'attention visualizer', () => legacy({ type: 'attention' })],
+    ['flashcard review', 'flashcards review cards spaced repetition', () => legacy({ type: 'review' })], ['plan my week', 'plan week schedule', () => { const b = [...document.querySelectorAll('#jChips .chip')].find((x) => /Plan my week/.test(x.textContent)); if (b) { b.click(); return 'planning the week'; } return { ok: false, error: 'Not available right now.' }; }],
+  ];
+  const placeNames = PLACES.map((p) => p[0]);
+  async function openPlace(target) { const q = AC.norm(target);
+    const exact = PLACES.find((p) => p[0] === q) || PLACES.find((p) => (' ' + p[1] + ' ').includes(' ' + q + ' ') && q.length > 2);
+    const near = exact ? null : AC.closest(q, placeNames, 1)[0]; const hit = exact || (near && AC.lev(q, near) <= Math.max(2, q.length / 4) ? PLACES.find((p) => p[0] === near) : null);
+    if (hit) { const r = await hit[2](); return r && r.ok === false ? r : { opened: hit[0], detail: r }; } return null; }
+
+  /* ---------- reading and using the screen like a person would ---------- */
+  let CTRL = [];
+  const visEl = (e) => { if (!e.isConnected) return false; const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const st = getComputedStyle(e); return st.visibility !== 'hidden' && st.display !== 'none' && !e.closest('[hidden]') && +st.opacity !== 0; };
+  function layer() { const top = window.LGClose && window.LGClose.top(); const sel = { confirm: '#mcard', modal: '#mcard', panel: '.lg-panel', cmd: '#cmd', fullAtlas: '#knFull', atlasSearch: '#knSo', battle: '#battle', lab: '#lab', attention: '#att', jarvis: null }[top];
+    return { name: top || 'main', root: (sel && document.querySelector(sel)) || null }; }
+  const labelOf = (e) => clip(String(e.getAttribute('aria-label') || e.title || (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' ? (e.placeholder || (e.labels && e.labels[0] && e.labels[0].textContent) || e.name) : e.innerText || e.textContent) || e.id || '').replace(/\s+/g, ' ').trim(), 70);
+  function scan(filter, limit) { const L = layer(); const roots = L.root ? [L.root] : [document.querySelector('.view:not([hidden])'), document.querySelector('#tabs'), document.querySelector('.top, header'), document.querySelector('#knHost')].filter(Boolean);
+    const seen = new Set(), out = []; for (const r of roots) for (const e of r.querySelectorAll('button, a[href], input:not([type=hidden]), textarea, select, [role=button], [data-id].kn-tn, .kn-card, .kn-fc, .cmd-it')) { if (seen.has(e) || !visEl(e) || e.closest('#jarvis')) continue; seen.add(e); const lb = labelOf(e); if (!lb) continue; out.push({ e, label: lb, kind: e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' ? 'field' : e.tagName === 'SELECT' ? 'select' : 'button' }); }
+    const f = filter ? AC.norm(filter) : ''; const list = f ? out.filter((c) => AC.norm(c.label).includes(f) || f.split(' ').every((w) => AC.norm(c.label).includes(w))) : out;
+    CTRL = list.slice(0, limit); return { layer: L.name, total: list.length, controls: CTRL.map((c, i) => ({ i, kind: c.kind, label: c.label, ...(c.kind === 'select' ? { options: [...c.e.options].slice(0, 12).map((o) => o.text) } : {}), ...(c.kind === 'field' ? { value: clip(c.e.value, 60) } : {}) })) }; }
+  function pick(target, kinds) { if (/^\d+$/.test(String(target)) && CTRL[+target]) return CTRL[+target];
+    scan('', 400); const pool = CTRL.filter((c) => !kinds || kinds.includes(c.kind)); const r = AC.resolveRef(pool.map((c, i) => ({ id: String(i), title: c.label, c })), target, { what: 'control' });
+    if (r.error) return { error: r.error, candidates: (r.candidates || []).map((x) => x.title) }; return r.item.c; }
+  const DANGER = /\b(delete|remove|clear|reset|erase|discard|sign ?out|log ?out|wipe|forget|unlink|archive)\b/i;
+
   const DEFS = [
     /* ---------- read ---------- */
     { name: 'overview', group: 'read', doc: 'Small picture of everything: today’s plan, open tasks, courses, topic counts, reviews due, Atlas size. Call first for “what should I do / how am I doing”.', args: {}, run: () => {
@@ -25,13 +86,7 @@
       return { date: t, learner: h.profile().name || '', today_plan: h.dayItems(t).map((x, i) => ({ index: i, title: clip(x.title, 70), minutes: x.minutes, done: !!x.done })), open_tasks: [...h.C('tasks').values()].filter((x) => !x.done).slice(0, 8).map((x) => lite('task', x)),
         courses: h.activeCourses().slice(0, 5).map((c) => ({ id: c.id, title: clip(c.title || c.ask, 60), progress: Math.round(h.courseProg(c).pct * 100) + '%' })), topics: by, flashcards_due: h.learnedDue().length, streak_days: h.streak(), atlas: { items: at.length, due_for_review: K ? at.filter((i) => K.isDue(i)).length : 0 }, hermes_online: !!h.hermesOnline() };
     } },
-    { name: 'search', group: 'read', doc: 'Find anything by words across Atlas, topics, courses, tasks, paths. Returns ids to use in other tools.', args: { query: 'str*', kinds: { t: 'list', doc: 'subset of atlas,topic,course,task,path' }, limit: { t: 'int', min: 1, max: 20, def: 8 } }, example: { tool: 'search', args: { query: 'attention' } }, run: (a) => {
-      const q = AC.norm(a.query), want = (a.kinds && a.kinds.length) ? a.kinds : ['atlas', 'topic', 'course', 'task', 'path']; const out = [];
-      const hit = (s) => q.split(' ').filter(Boolean).every((w) => AC.norm(s).includes(w));
-      if (want.includes('atlas')) for (const x of items()) if (hit(x.title + ' ' + x.notes + ' ' + (x.meta.tags || []).join(' '))) out.push({ kind: 'atlas', ...brief(x) });
-      for (const k of ['topic', 'course', 'task', 'path']) if (want.includes(k)) for (const x of lib(k)) if (hit([x.title, x.ask, x.why, x.name].filter(Boolean).join(' '))) out.push({ kind: k, ...lite(k, x) });
-      return out.slice(0, a.limit);
-    } },
+    { name: 'search', group: 'read', doc: 'Find anything by MEANING (plain English is fine) across Atlas, topics, courses, tasks, paths. Returns ids for other tools.', args: { query: 'str*', kinds: { t: 'list', doc: 'subset of atlas,topic,course,task,path' }, limit: { t: 'int', min: 1, max: 20, def: 8 } }, example: { tool: 'search', args: { query: 'how models focus on important words' } }, run: async (a) => (await findAnything(a.query, a.kinds, a.limit)).results },
     { name: 'list', group: 'read', doc: 'List items of one kind (bounded). Use offset to page.', args: { kind: KINDS + '*', status: 'str', limit: { t: 'int', min: 1, max: 30, def: 12 }, offset: { t: 'int', min: 0, def: 0 } }, example: { tool: 'list', args: { kind: 'topic', status: 'learning' } }, run: (a) => {
       let l = lib(a.kind).filter((x) => !x.hidden); if (a.status) l = l.filter((x) => String(x.status || (a.kind === 'task' ? (x.done ? 'done' : 'open') : '')).toLowerCase() === a.status.toLowerCase()); return { total: l.length, items: l.slice(a.offset, a.offset + a.limit).map((x) => lite(a.kind, x)) };
     } },
@@ -41,7 +96,7 @@
     }) },
 
     /* ---------- Atlas (the knowledge system) ---------- */
-    { name: 'atlas_search', group: 'atlas', doc: 'Search Atlas titles+notes. Returns ids.', args: { query: 'str*', limit: { t: 'int', min: 1, max: 20, def: 8 } }, example: { tool: 'atlas_search', args: { query: 'RAG' } }, run: (a) => { atlasReady(); const m = new Map(items().map((i) => [i.id, i])); return KC().search(items(), a.query, { limit: a.limit }).map((r) => ({ ...brief(m.get(r.id)), snippet: clip(r.snippet || '', 120) })); } },
+    { name: 'atlas_search', group: 'atlas', doc: 'Search Atlas items by meaning or words. Returns ids.', args: { query: 'str*', category: { t: 'str', doc: 'optional category/subcategory name to restrict to' }, limit: { t: 'int', min: 1, max: 20, def: 8 } }, example: { tool: 'atlas_search', args: { query: 'RAG' } }, run: async (a) => { atlasReady(); let r = (await findAnything(a.query, ['atlas'], 40)).results; if (a.category) { const q = AC.norm(a.category); r = r.filter((x) => { const c = KC().classify(window.LGAtlas.map, items().find((i) => i.id === x.id), window.LGAtlas.tax); return AC.norm(c.catName).includes(q) || AC.norm(c.subName).includes(q); }); } return r.slice(0, a.limit); } },
     { name: 'atlas_tree', group: 'atlas', doc: 'Show the hierarchy (ids + titles) below an item, or the top level if id is omitted.', args: { id: 'str', depth: { t: 'int', min: 1, max: 3, def: 2 } }, run: wrapRef((a) => { atlasReady(); const K = KC(); const walk = (id, d) => K.childrenOf(items(), id).slice(0, 25).map((k) => ({ id: k.id, title: clip(k.title, 60), type: k.type, ...(d > 1 ? { children: walk(k.id, d - 1) } : {}) })); const root = a.id ? atlasRef(a.id).id : null; return walk(root, a.depth); }) },
     { name: 'atlas_get', group: 'atlas', doc: 'One Atlas item with notes, links, labelled relations (outgoing + incoming), parent path and children.', args: { id: 'str*' }, run: wrapRef((a) => { atlasReady(); const K = KC(), x = atlasRef(a.id); const nm = (id) => { const o = items().find((i) => i.id === id); return o ? clip(o.title, 60) : id; };
       return { ...brief(x), path: K.pathOf(items(), x.id).map((p) => p.title).join(' / '), notes: clip(x.notes, 1500), tags: x.meta.tags, domain: x.meta.domain || '', links: x.links.slice(0, 15), relates_to: x.rels.map((r) => ({ label: r.label, id: r.to, title: nm(r.to) })), related_from: K.incoming(items(), x.id).map((r) => ({ label: r.label, id: r.from, title: nm(r.from) })), children: K.childrenOf(items(), x.id).slice(0, 25).map(brief) }; }) },
@@ -50,9 +105,10 @@
       if (a.parent) f.parent = atlasRef(a.parent).id; if (a.url) { if (!KC().isUrl(a.url)) return { ok: false, error: 'url must start with http:// or https://' }; f.links = [{ label: '', url: a.url }]; }
       const it = api.create(f); return { id: it.id, title: it.title, parent: it.parent || null };
     }) },
-    { name: 'atlas_edit', group: 'atlas', write: true, doc: 'Change fields of an Atlas item. Only pass what changes. (Move it with atlas_move.) Notes are REPLACED unless append_notes is used.', args: { id: 'str*', title: 'str', type: 'area|topic|concept|resource|project|note', notes: { t: 'str', max: 8000 }, append_notes: { t: 'str', max: 4000, doc: 'text added after existing notes' }, status: 'idea|active|paused|done', progress: { t: 'int', min: 0, max: 100 }, tags: 'list', pinned: 'bool', domain: 'str', color: { t: 'str', doc: '#RRGGBB or empty' } }, example: { tool: 'atlas_edit', args: { id: 'k-abc', status: 'active', progress: 40 } }, run: wrapRef((a) => {
+    { name: 'atlas_edit', group: 'atlas', write: true, doc: 'Change fields of an Atlas item. Only pass what changes. (Move it with atlas_move.) Notes are REPLACED unless append_notes is used.', args: { id: 'str*', title: 'str', type: 'area|topic|concept|resource|project|note', notes: { t: 'str', max: 8000 }, append_notes: { t: 'str', max: 4000, doc: 'text added after existing notes' }, status: 'idea|active|paused|done', progress: { t: 'int', min: 0, max: 100 }, tags: 'list', pinned: 'bool', domain: { t: 'str', doc: 'category or subcategory id/name to place it in' }, color: { t: 'str', doc: '#RRGGBB or empty' } }, example: { tool: 'atlas_edit', args: { id: 'k-abc', status: 'active', progress: 40 } }, run: wrapRef((a) => {
       const api = atlasReady(), x = atlasRef(a.id), p = {}, meta = { ...x.meta }; let metaChanged = false;
       if (a.title) p.title = a.title; if (a.type) p.type = a.type; if (a.notes != null) p.notes = a.notes; if (a.append_notes) p.notes = (a.notes != null ? a.notes : x.notes) + (x.notes ? '\n\n' : '') + a.append_notes;
+      if (a.domain !== undefined && a.domain !== '') { const T = window.LGAtlas.tax; if (!T.node.has(a.domain)) { const r = AC.resolveRef([...T.node.values()].map((n) => ({ id: n.id, title: n.general ? n.name : n.name + ' ' + n.catName })), a.domain, { what: 'category' }); if (r.error) return { ok: false, error: r.error, candidates: r.candidates }; a.domain = r.item.id; } }
       for (const k of ['status', 'progress', 'tags', 'pinned', 'domain']) if (a[k] !== undefined) { meta[k] = a[k]; metaChanged = true; }
       if (a.color !== undefined) { if (a.color && !KC().HEX.test(a.color)) return { ok: false, error: 'color must look like #FF5C73' }; meta.color = a.color; metaChanged = true; }
       if (metaChanged) p.meta = meta; if (!Object.keys(p).length) return { ok: false, error: 'Nothing to change.', hint: 'Pass at least one field besides id.' };
@@ -94,7 +150,28 @@
     { name: 'video_done', group: 'courses', write: true, doc: 'Mark a course video watched/unwatched.', args: { course_id: 'str*', video_key: 'str*', done: { t: 'bool', def: true } }, run: (a) => legacy({ type: 'mark_video', ...a }) },
 
     /* ---------- do / control ---------- */
-    { name: 'open_screen', group: 'control', doc: 'Switch the app to a screen.', args: { screen: 'today|skillmap|courses|library|atlas|settings' }, run: (a) => { if (a.screen === 'atlas') { H().setTab('atlas'); return 'opened'; } return legacy({ type: 'open', screen: a.screen }); } },
+    { name: 'open', group: 'control', doc: 'Open ANYTHING: a screen (today, brain, radar, courses, library tasks, atlas full screen, atlas categories, settings, ai settings, cloud sync, neural lab…) or any item by name/meaning (topic, course, Atlas item, path, task).', args: { target: 'str*', kind: { t: 'str', doc: 'optional: atlas|topic|course|task|path to open an item of that kind' } }, example: { tool: 'open', args: { target: 'atlas full screen' } }, run: async (a) => {
+      if (!a.kind) { const p = await openPlace(a.target); if (p) return p; }
+      const f = await findAnything(a.target, a.kind ? [a.kind] : null, 5); const top = f.results[0]; if (!top) return { ok: false, error: `Nothing called “${clip(a.target, 50)}”.`, hint: 'Places you can open: ' + placeNames.join(', ') };
+      const h = H(); if (top.kind === 'atlas') { h.setTab('atlas'); setTimeout(() => AT() && AT().select(top.id, true), 300); }
+      else if (top.kind === 'topic') await legacy({ type: 'open_topic', title: top.title }); else if (top.kind === 'course') await legacy({ type: 'open_course', course_id: top.id });
+      else if (top.kind === 'task') await legacy({ type: 'open', screen: 'library', sub: 'tasks' }); else if (top.kind === 'path') await legacy({ type: 'open', screen: 'library', sub: 'paths' });
+      return { opened: top.kind + ': ' + top.title, id: top.id, others: f.results.slice(1, 4).map((x) => x.kind + ': ' + x.title) }; } },
+    { name: 'ui_read', group: 'screen', doc: 'What is on screen now: which screen/pop-up is open, its heading and visible text (short). Use before ui_controls when unsure.', args: {}, run: () => { const L = layer(); const root = L.root || document.querySelector('.view:not([hidden])') || document.body; const h = root.querySelector('h1,h2,h3'); return { screen: (document.querySelector('#tabs button.on') || {}).textContent || '', layer: L.name, heading: h ? clip(h.textContent.trim(), 80) : '', text: clip((root.innerText || '').replace(/\n{2,}/g, '\n'), 1400) }; } },
+    { name: 'ui_controls', group: 'screen', doc: 'List the buttons, fields and menus visible right now (top-most pop-up first), with an index i for ui_click / ui_fill. filter narrows by words.', args: { filter: 'str', limit: { t: 'int', min: 5, max: 60, def: 40 } }, run: (a) => scan(a.filter, a.limit) },
+    { name: 'ui_click', group: 'screen', write: true, doc: 'Click a visible control by its index (from ui_controls) or its label. Buttons that delete/clear/reset ask the user first.', args: { target: 'str*' }, example: { tool: 'ui_click', args: { target: 'Full screen' } }, run: async (a, ctx) => {
+      const c = pick(a.target); if (c.error) return { ok: false, error: c.error, hint: c.candidates && c.candidates.length ? 'Maybe: ' + c.candidates.join(' | ') : 'Call ui_controls to see what is on screen.' };
+      if (DANGER.test(c.label)) { const ok = ctx && ctx.confirm ? await ctx.confirm('click “' + c.label + '”') : false; if (!ok) return { ok: false, error: 'The user did not approve this action.', hint: 'Do not retry; ask the user.' }; }
+      c.e.scrollIntoView({ block: 'center', behavior: 'instant' }); if (c.e.tagName === 'SELECT') { c.e.focus(); return { clicked: c.label, note: 'This is a menu: use ui_fill with the option text.' }; }
+      c.e.click(); await new Promise((r) => setTimeout(r, 300)); const L = layer(); return { clicked: c.label, now: L.name }; } },
+    { name: 'ui_fill', group: 'screen', write: true, doc: 'Type into a visible field, or choose an option in a menu, by index or label. submit=true presses Enter.', args: { target: 'str*', text: { t: 'str', req: true, max: 4000 }, submit: 'bool' }, example: { tool: 'ui_fill', args: { target: 'Search notes', text: 'attention', submit: false } }, run: async (a) => {
+      const c = pick(a.target, ['field', 'select']); if (c.error) return { ok: false, error: c.error, hint: 'Call ui_controls to see the fields.' }; const e = c.e;
+      if (e.tagName === 'SELECT') { const o = [...e.options].find((x) => AC.norm(x.text) === AC.norm(a.text) || x.value === a.text) || [...e.options].find((x) => AC.norm(x.text).includes(AC.norm(a.text))); if (!o) return { ok: false, error: 'No such option.', hint: 'Options: ' + [...e.options].slice(0, 15).map((x) => x.text).join(' | ') }; e.value = o.value; e.dispatchEvent(new Event('change', { bubbles: true })); return { chose: o.text }; }
+      e.focus(); const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, a.text); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
+      if (a.submit) { e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); if (e.form) e.form.requestSubmit ? e.form.requestSubmit() : e.form.submit(); }
+      await new Promise((r) => setTimeout(r, 250)); return { filled: c.label, submitted: !!a.submit }; } },
+    { name: 'ui_close', group: 'screen', doc: 'Close the top-most pop-up/overlay (like pressing ✕ or Back).', args: {}, run: () => { const id = window.LGClose && window.LGClose.closeTop(); return id ? { closed: id } : 'nothing was open'; } },
+    { name: 'atlas_filter', group: 'atlas', doc: 'Show only one category (e.g. "AI", "System design") or subcategory ("LLMs") in the Atlas; empty = all.', args: { category: 'str' }, run: (a) => { const api = atlasReady(); const T = window.LGAtlas.tax; if (!a.category) { api.setFilter('', ''); return 'showing all categories'; } const q = AC.norm(a.category); let hit = null; for (const n of T.node.values()) if (AC.norm(n.name) === q || AC.norm(n.catName + ' ' + n.name) === q) { hit = n; break; } if (!hit) { const all = [...T.node.values()]; const r = AC.resolveRef(all.map((n) => ({ id: n.id, title: n.general ? n.name : n.catName + ' › ' + n.name })), a.category, { what: 'category' }); if (r.error) return { ok: false, error: r.error, hint: 'Categories: ' + T.cats.map((c) => c.name + ' (' + c.subs.map((x) => x.name).join(', ') + ')').join('; ') }; hit = T.node.get(r.item.id); } H().setTab('atlas'); api.setFilter(hit.cat, hit.general ? '' : hit.id); return { showing: hit.general ? hit.catName : hit.catName + ' › ' + hit.name }; } },
     { name: 'focus_start', group: 'control', write: true, doc: 'Start a focus timer.', args: { title: { t: 'str', def: 'Focus session' }, minutes: { t: 'int', min: 5, max: 120, def: 25 } }, run: (a) => legacy({ type: 'focus', ...a }) },
     { name: 'review_start', group: 'control', write: true, doc: 'Start the flashcard review.', args: {}, run: () => legacy({ type: 'review' }) },
     { name: 'research_web', group: 'control', write: true, doc: 'Queue web research for the cloud job (answer appears in the library).', args: { query: { t: 'str', req: true, max: 300 }, mode: 'learn|compare|reverse' }, run: (a) => legacy({ type: 'research', ...a }) },
@@ -112,7 +189,7 @@
   /** Jarvis entry point. llm(messages)->Promise<text>. Returns {final, steps, stopped, did:[strings]}. */
   async function ask({ text, history = [], llm, signal, onStep, maxSteps = 12, user, persona, memory = [] }) {
     const h = H(), reg = registry();
-    const extra = `Today is ${h.today()}.${persona ? ' Voice for the "final" text: ' + persona + '.' : ''}${memory.length ? '\nKnown about the learner: ' + memory.slice(-12).join(' | ') : ''}\nKeep "final" short and specific (exact titles). Do not mention tools or JSON to the user.`;
+    const L = layer(); const extra = `Today is ${h.today()}. On screen: ${(document.querySelector('#tabs button.on') || {}).textContent || '?'}${L.name !== 'main' ? ' with “' + L.name + '” open' : ''}. To do anything the tools do not cover, use ui_read → ui_controls → ui_click/ui_fill.${persona ? ' Voice for the "final" text: ' + persona + '.' : ''}${memory.length ? '\nKnown about the learner: ' + memory.slice(-12).join(' | ') : ''}\nKeep "final" short and specific (exact titles). Do not mention tools or JSON to the user.`;
     const system = AC.systemPrompt(reg, { user, maxSteps, extra });
     const ctx = { confirm: (what) => h.confirm('Jarvis wants to run: ' + what) };
     const out = await AC.run({ llm, reg, goal: text, history, system, maxSteps, ctx, signal, onStep });
