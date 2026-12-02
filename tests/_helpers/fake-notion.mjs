@@ -25,7 +25,7 @@ export function fakeNotion({ bookTitle = "Arpith's Learning Galaxy Book" } = {})
     }
     if (method === 'PATCH' && (m = path.match(/^\/pages\/([0-9a-f]+)$/))) { const pg = pages.get(m[1]); for (const [k, v] of Object.entries(body.properties || {})) pg.properties[k] = v.rich_text ? { type: 'rich_text', rich_text: v.rich_text.map((r) => ({ plain_text: r.text.content })) } : v; return ok({}); }
     if (method === 'POST' && path === '/databases') { const did = id(); dbs.set(did, { props: body.properties, parent: body.parent }); const arr = blocks.get(body.parent.page_id) || []; arr.push({ id: did, type: 'child_database', child_database: { title: body.title[0].text.content } }); blocks.set(body.parent.page_id, arr); return ok({ id: did }); }
-    if (method === 'GET' && (m = path.match(/^\/databases\/([0-9a-f]+)$/))) return dbs.has(m[1]) ? ok({ id: m[1] }) : bad(404, 'object_not_found');
+    if (method === 'GET' && (m = path.match(/^\/databases\/([0-9a-f]+)$/))) return dbs.has(m[1]) ? ok({ id: m[1], properties: dbs.get(m[1]).props }) : bad(404, 'object_not_found');
     if (method === 'PATCH' && (m = path.match(/^\/databases\/([0-9a-f]+)$/))) { Object.assign(dbs.get(m[1]).props, body.properties); return ok({}); }
     if (method === 'POST' && (m = path.match(/^\/databases\/([0-9a-f]+)\/query$/))) return ok({ results: [...pages.values()].filter((p) => p.parent && p.parent.database_id === m[1]), has_more: false });
     return bad(404, 'object_not_found');

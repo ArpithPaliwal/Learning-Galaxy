@@ -16,6 +16,11 @@
   const COLLECTION = 'knowledge';
   const REVIEW_DAYS = 7;
   const MAX_LABEL = 80;
+  const HEX = /^#[0-9a-f]{6}$/i;
+  const TYPE_COLORS = { area: '#FFB547', topic: '#5EC8FF', concept: '#B48CFF', resource: '#3DDC97', project: '#FF7A90', note: '#9AA3C7' };
+  const STATUS_COLORS = { idea: '#B48CFF', active: '#5EC8FF', paused: '#FFB547', done: '#3DDC97' };
+  const PALETTE = [['Red', '#FF5C73'], ['Amber', '#FFB547'], ['Yellow', '#F5E050'], ['Green', '#3DDC97'], ['Blue', '#5EC8FF'], ['Indigo', '#6C8CFF'], ['Purple', '#B48CFF'], ['Pink', '#FF7AC8'], ['Grey', '#9AA3C7'], ['White', '#F2F5FF']];
+  const COLOR_MODES = ['type', 'status', 'progress', 'tag', 'custom'];
 
   const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'item';
   const rid = (rnd = Math.random) => rnd().toString(36).slice(2, 7).padEnd(5, '0');
@@ -48,6 +53,7 @@
         pinned: !!meta.pinned,
         reviewed: Number.isFinite(+meta.reviewed) && meta.reviewed ? +meta.reviewed : 0,
         inbox: !!meta.inbox,
+        color: HEX.test(String(meta.color || '')) ? String(meta.color).toUpperCase() : '',
       },
       created: Number.isFinite(+r.created) && r.created ? +r.created : 0,
       updated: r.updated,
@@ -252,6 +258,20 @@
     return { kind: 'web', name: host || 'Link' };
   }
 
+  /* ---------- colour coding ---------- */
+  function hsl2hex(h, s, l) { s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); return '#' + [f(0), f(8), f(4)].map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase(); }
+  const hashStr = (t) => { let h = 0; for (const c of String(t)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+  /** One colour per item for the chosen coding: type | status | progress (red→green) | tag (first tag) | custom (own colour, type as fallback). Always #RRGGBB. */
+  function colorFor(it, mode = 'type') {
+    const type = TYPE_COLORS[it.type] || TYPE_COLORS.note;
+    if (mode === 'status') return STATUS_COLORS[it.meta.status] || TYPE_COLORS.note;
+    if (mode === 'progress') return hsl2hex(Math.round((Math.max(0, Math.min(100, it.meta.progress)) / 100) * 130), 80, 58);
+    if (mode === 'tag') return it.meta.tags.length ? PALETTE[hashStr(it.meta.tags[0].toLowerCase()) % (PALETTE.length - 1)][1] : TYPE_COLORS.note;
+    if (mode === 'custom') return HEX.test(it.meta.color || '') ? it.meta.color.toUpperCase() : type;
+    return type;
+  }
+  const colorName = (hex) => { const p = PALETTE.find(([, h]) => h.toLowerCase() === String(hex || '').toLowerCase()); return p ? p[0] : String(hex || ''); };
+
   /* ---------- review ---------- */
   const isDue = (it, now = Date.now()) => it.meta.status !== 'done' && !it.meta.inbox && now - (it.meta.reviewed || 0) > REVIEW_DAYS * 864e5;
 
@@ -323,5 +343,5 @@
     return L.join('\n');
   }
 
-  return { suggestLinks, insights, fromTopics, TYPES, STATUSES, ID_RE, COLLECTION, REVIEW_DAYS, CSV_COLS, newId, makeItem, normalize, byId, childrenOf, pathOf, descendantIds, canMove, moveItem, deletionPatches, addRelation, removeRelation, incoming, relationCount, tokens, search, related, urlsIn, linkKind, isUrl, isDue, health, toBackup, parseBackup, mergeImport, toCSV, toMarkdown, flat, slug };
+  return { HEX, TYPE_COLORS, STATUS_COLORS, PALETTE, COLOR_MODES, colorFor, colorName, suggestLinks, insights, fromTopics, TYPES, STATUSES, ID_RE, COLLECTION, REVIEW_DAYS, CSV_COLS, newId, makeItem, normalize, byId, childrenOf, pathOf, descendantIds, canMove, moveItem, deletionPatches, addRelation, removeRelation, incoming, relationCount, tokens, search, related, urlsIn, linkKind, isUrl, isDue, health, toBackup, parseBackup, mergeImport, toCSV, toMarkdown, flat, slug };
 });

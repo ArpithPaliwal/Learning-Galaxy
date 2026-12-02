@@ -273,3 +273,15 @@ test('starting from the Brain is opt-in, idempotent and read-only: items point a
   assert.ok(plan.every((i) => K.ID_RE.test(i.id)) && K.health(plan).length === 0);
   assert.deepEqual(K.fromTopics(topics, cats, plan), [], 'running it again creates nothing');
 });
+
+test('colour coding: every mode yields #RRGGBB; custom colours are validated and fall back to the type colour', () => {
+  const it = mk('Colour me', { type: 'concept', meta: { status: 'done', progress: 100, tags: ['llm'] } });
+  for (const m of K.COLOR_MODES) assert.match(K.colorFor(it, m), /^#[0-9A-F]{6}$/, m);
+  assert.equal(K.colorFor(it, 'type'), K.TYPE_COLORS.concept); assert.equal(K.colorFor(it, 'status'), K.STATUS_COLORS.done);
+  assert.notEqual(K.colorFor({ ...it, meta: { ...it.meta, progress: 0 } }, 'progress'), K.colorFor(it, 'progress'));
+  assert.equal(K.colorFor(it, 'custom'), K.TYPE_COLORS.concept, 'no own colour → type colour');
+  const own = K.normalize({ ...it, meta: { ...it.meta, color: '#ff5c73' } }, it.id); assert.equal(own.meta.color, '#FF5C73'); assert.equal(K.colorFor(own, 'custom'), '#FF5C73');
+  assert.equal(K.normalize({ ...it, meta: { ...it.meta, color: 'red;<script>' } }, it.id).meta.color, '', 'junk is dropped');
+  assert.equal(K.colorFor(it, 'tag'), K.colorFor({ ...it, type: 'note' }, 'tag'), 'tag colour depends on the tag only');
+  assert.equal(K.colorFor({ ...it, meta: { ...it.meta, tags: [] } }, 'tag'), K.TYPE_COLORS.note);
+});
