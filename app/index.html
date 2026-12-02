@@ -1838,7 +1838,7 @@ async function jarvisAsk(text, o={}){
   text = String(text||'').trim(); if (!text && !jImg) return; if (!text) text = 'What is in this image? Help me learn from it.'; if (S.jBusy) { if (S.agent) { JQ.push([text, o]); toast('Queued — ' + aiName() + ' will do it next (' + JQ.length + ' waiting).'); return; } toast(aiName() + ' is still answering.'); return; }
   if (S.hermes && !o.local) return hermesAsk(text, o);
   if (!S.sample) { toast('Allow Claude for this page to use ' + aiName() + ' (the page asks the first time).'); return; }
-  openJarvis(); stopSpeech();
+  if (!o.tile) openJarvis(); stopSpeech();
   const img = jImg; jImg = null;
   const history = thread().slice(S.eco ? -4 : -10).map(m => ({role: m.role, content: m.content})).filter(m => m.content && m.content !== '…');
   while (history.length && history[0].role !== 'user') history.shift();
@@ -1879,6 +1879,7 @@ Categories: ${[...C('categories').values()].map(c => c.name).join(', ')}. Paths:
   if (spoken && (S.speak || o.speak || S.talk)) say(spoken, true).then(talkYourTurn); else talkYourTurn();
   if (JQ.length) { const [t2, o2] = JQ.shift(); setTimeout(() => jarvisAsk(t2, o2), 80); }
 }
+window.LGJarvis = { ask: async (text, opts = {}) => { await jarvisAsk(text, opts); const m = thread().slice(-1)[0]; return { text: m && m.role === 'assistant' ? m.content : '' }; } };
 function briefMe(){ jarvisAsk(`Give me my spoken daily briefing in your own style: greet me for the time of day, what matters today (plan items, next course video, reviews due, anything overdue), one encouraging line on my progress, and the single first thing to do. 60-90 words, no lists, no Markdown, written to be read aloud.`, {label:'Brief me', speak:true}); }
 $('#jNameBtn').onclick = e => { e.stopPropagation(); $('#jPersonas').hidden = !$('#jPersonas').hidden; };
 document.addEventListener('click', e => { if (!e.target.closest('#jPersonas,#jNameBtn')) { const p = $('#jPersonas'); if (p) p.hidden = true; } });
