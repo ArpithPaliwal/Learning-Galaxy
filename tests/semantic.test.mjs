@@ -38,3 +38,8 @@ test('helpers: cosine, stable cache keys, bounded item text', () => {
   const t = S.itemText({ title: 'T', notes: 'n'.repeat(5000), meta: { tags: ['a', 'b'] }, links: [{ label: 'L' }] }); assert.ok(t.startsWith('T. a b. ') && t.length < 900);
   assert.deepEqual(S.expand('my site has too much traffic').slice(0, 2), ['scalability', 'load balancing']);
 });
+
+test('“everything about fine tuning” pulls in LoRA, RLHF and instruction data even without the model', () => {
+  const d = [{ id: 'ft', text: 'Fine tuning' }, { id: 'lora', text: 'LoRA adapters. Train small low-rank matrices on a frozen model.' }, { id: 'rlhf', text: 'RLHF. Reinforcement learning from human feedback.' }, { id: 'inst', text: 'Instruction datasets. Examples to adapt a pretrained model.' }, { id: 'lb', text: 'Load balancing' }];
+  const ids = S.rank('fine tuning', d).map((x) => x.id); assert.deepEqual(ids.sort(), ['ft', 'inst', 'lora', 'rlhf']);
+});

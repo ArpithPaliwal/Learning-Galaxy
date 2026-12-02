@@ -82,3 +82,6 @@ Toggle: the 🧠 badge in the search panel, or Atlas ⋯ → Meaning search.
 ## Closing things (phone-friendly)
 Every pop-up has a large ✕ (modals, ⚡ App panel, command bar, search, full screen, cards, labs), and the phone’s **Back** button or Esc closes the top-most one
 instead of leaving the app (`app/lg-close.js`).
+
+## Tiles mode
+▦ Tiles is a view next to 2D / 3D / Cards: the dotted canvas with one small card per item and all connections, inside the Atlas. ⛶ makes it full screen and ⤡ brings it back. ⛶ Tiles full screen in the top bar goes straight to full screen. An “About …” focus (from Jarvis, or `api.openFull({about})`) shows only what is about a subject plus its direct connections, with a ✕ chip to show everything again. If nothing matches, it says why and offers “Show everything”.

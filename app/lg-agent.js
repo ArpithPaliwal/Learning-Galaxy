@@ -42,7 +42,8 @@
     ['library dsa', 'dsa problems leetcode practice', lib2('dsa')], ['library news', 'news articles', lib2('news')], ['library tasks', 'tasks todo to-do list', lib2('tasks')],
     ['library buckets', 'buckets collections', lib2('buckets')], ['library instagram', 'instagram links reels', lib2('instagram')], ['library videos', 'videos youtube saved videos', lib2('videos')],
     ['atlas', 'atlas knowledge notes tree', () => { H().setTab('atlas'); return 'opened Atlas'; }],
-    ['atlas full screen', 'atlas full screen map fullscreen cards connections', atlasThen(clickSel('#knFs', 'opened the full-screen Atlas map'))],
+    ['atlas full screen', 'atlas full screen map fullscreen tiles tile mode cards connections', async () => { H().setTab('atlas'); await new Promise((r) => setTimeout(r, 300)); AT().openFull({ embed: false }); return 'opened the Atlas tiles in full screen'; }],
+    ['atlas tiles', 'tiles tile view', atlasThen(clickSel('#knSeg [data-v="tiles"]', 'showing tiles'))],
     ['atlas 2d graph', 'atlas graph 2d', atlasThen(clickSel('#knSeg [data-v="2d"]', 'showing the 2D graph'))],
     ['atlas 3d', 'atlas 3d rotate galaxy', atlasThen(clickSel('#knSeg [data-v="3d"]', 'showing the 3D view'))],
     ['atlas cards', 'atlas cards grid', atlasThen(clickSel('#knSeg [data-v="cards"]', 'showing cards'))],
@@ -157,6 +158,12 @@
       else if (top.kind === 'topic') await legacy({ type: 'open_topic', title: top.title }); else if (top.kind === 'course') await legacy({ type: 'open_course', course_id: top.id });
       else if (top.kind === 'task') await legacy({ type: 'open', screen: 'library', sub: 'tasks' }); else if (top.kind === 'path') await legacy({ type: 'open', screen: 'library', sub: 'paths' });
       return { opened: top.kind + ': ' + top.title, id: top.id, others: f.results.slice(1, 4).map((x) => x.kind + ': ' + x.title) }; } },
+    { name: 'atlas_tiles', group: 'atlas', doc: 'Open the Atlas TILES map (dotted canvas, a small card per item, all connections drawn). about = show only everything about a subject (by meaning) plus its connections; category = one category/subcategory; fullscreen=false keeps it inside the Atlas.', args: { about: 'str', category: 'str', fullscreen: { t: 'bool', def: true } }, example: { tool: 'atlas_tiles', args: { about: 'fine tuning', fullscreen: true } }, run: async (a) => {
+      const api = atlasReady(); H().setTab('atlas'); await new Promise((r) => setTimeout(r, 300)); let cat;
+      if (a.category) { const T = window.LGAtlas.tax; const r = AC.resolveRef([...T.node.values()].map((n) => ({ id: n.id, title: n.general ? n.name : n.catName + ' ' + n.name, n })), a.category, { what: 'category' }); if (r.error) return { ok: false, error: r.error, hint: 'Categories: ' + T.cats.map((c) => c.name).join(', ') }; cat = { cat: r.item.n.cat, sub: r.item.n.general ? '' : r.item.n.id }; }
+      if (!a.fullscreen) api.setView('tiles'); api.openFull({ embed: !a.fullscreen, category: cat, about: a.about === undefined ? '' : a.about }); await new Promise((r) => setTimeout(r, 200));
+      const ids = a.about ? await api.tilesAbout(a.about) : []; const shown = document.querySelectorAll('#knFull .kn-fc').length;
+      return { opened: a.fullscreen ? 'tiles full screen' : 'tiles view', about: a.about || null, category: a.category || null, cards_shown: shown, main_matches: ids.slice(0, 12).map((id) => (items().find((x) => x.id === id) || {}).title).filter(Boolean) }; } },
     { name: 'ui_read', group: 'screen', doc: 'What is on screen now: which screen/pop-up is open, its heading and visible text (short). Use before ui_controls when unsure.', args: {}, run: () => { const L = layer(); const root = L.root || document.querySelector('.view:not([hidden])') || document.body; const h = root.querySelector('h1,h2,h3'); return { screen: (document.querySelector('#tabs button.on') || {}).textContent || '', layer: L.name, heading: h ? clip(h.textContent.trim(), 80) : '', text: clip((root.innerText || '').replace(/\n{2,}/g, '\n'), 1400) }; } },
     { name: 'ui_controls', group: 'screen', doc: 'List the buttons, fields and menus visible right now (top-most pop-up first), with an index i for ui_click / ui_fill. filter narrows by words.', args: { filter: 'str', limit: { t: 'int', min: 5, max: 60, def: 40 } }, run: (a) => scan(a.filter, a.limit) },
     { name: 'ui_click', group: 'screen', write: true, doc: 'Click a visible control by its index (from ui_controls) or its label. Buttons that delete/clear/reset ask the user first.', args: { target: 'str*' }, example: { tool: 'ui_click', args: { target: 'Full screen' } }, run: async (a, ctx) => {
@@ -182,6 +189,11 @@
     { name: 'app_action', group: 'control', write: true, danger: true, doc: 'Escape hatch: run any older app action by name (set_profile, persona, voice, reply_style, watch, unwatch, run_daily_job, path_step_done, attention, lab, battle, teach_back, open_course, open_topic, plan_moves, set_day). Asks the user first.', args: { type: 'str*', data: { t: 'obj', doc: 'the action’s other fields' } }, run: (a) => legacy({ ...(a.data || {}), type: a.type }) },
   ];
 
+  const APP_MAP = `WHAT THE APP HAS (you can open and operate ALL of it; never say you cannot — use a tool, or ui_controls + ui_click for anything else):
+Screens: Today (plan, tasks), Brain (topics graph, Kanban, flashcards), Radar (news), Courses (YouTube courses), Library (topics, paths, research, DSA, news, tasks, buckets, Instagram, videos), Atlas (knowledge notes).
+Atlas: tree, 2D graph, 3D, Cards, TILES (dotted canvas with small cards + connections; full screen or inside Atlas) — atlas_tiles {about, category} opens “everything about X”; categories → subcategories with colour families (atlas_filter); review, insights, capture, research with Claude (atlas_research), Notion mirror, export.
+Also: settings, ⚡ App panel (AI brain = provider/key, Cloud sync, Request a feature, Data), command bar, Neural Lab, attention visualiser, focus timer, quiz battles, Hermes (PC agent).
+Search understands meaning: plain English finds the right notes.`;
   let REG = null;
   const registry = () => REG || (REG = AC.makeRegistry(DEFS));
   const describe = (s) => `${s.tool}(${Object.entries(s.args || {}).map(([k, v]) => k + '=' + clip(typeof v === 'string' ? v : JSON.stringify(v), 24)).join(', ')})`;
@@ -189,7 +201,7 @@
   /** Jarvis entry point. llm(messages)->Promise<text>. Returns {final, steps, stopped, did:[strings]}. */
   async function ask({ text, history = [], llm, signal, onStep, maxSteps = 12, user, persona, memory = [] }) {
     const h = H(), reg = registry();
-    const L = layer(); const extra = `Today is ${h.today()}. On screen: ${(document.querySelector('#tabs button.on') || {}).textContent || '?'}${L.name !== 'main' ? ' with “' + L.name + '” open' : ''}. To do anything the tools do not cover, use ui_read → ui_controls → ui_click/ui_fill.${persona ? ' Voice for the "final" text: ' + persona + '.' : ''}${memory.length ? '\nKnown about the learner: ' + memory.slice(-12).join(' | ') : ''}\nKeep "final" short and specific (exact titles). Do not mention tools or JSON to the user.`;
+    const L = layer(); const extra = APP_MAP + `\nToday is ${h.today()}. On screen: ${(document.querySelector('#tabs button.on') || {}).textContent || '?'}${L.name !== 'main' ? ' with “' + L.name + '” open' : ''}. To do anything the tools do not cover, use ui_read → ui_controls → ui_click/ui_fill.${persona ? ' Voice for the "final" text: ' + persona + '.' : ''}${memory.length ? '\nKnown about the learner: ' + memory.slice(-12).join(' | ') : ''}\nKeep "final" short and specific (exact titles). Do not mention tools or JSON to the user.`;
     const system = AC.systemPrompt(reg, { user, maxSteps, extra });
     const ctx = { confirm: (what) => h.confirm('Jarvis wants to run: ' + what) };
     const out = await AC.run({ llm, reg, goal: text, history, system, maxSteps, ctx, signal, onStep });

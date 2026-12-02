@@ -855,7 +855,6 @@ details.acc{border-radius:16px;border-color:rgb(var(--c-acc) / .14);background:r
         <button class="iconbtn" id="jAudit" title="Token audit" aria-label="Token audit">🧾</button>
         <button class="iconbtn" id="jStyle" title="Reply style: length and tone" aria-label="Reply style" style="font:700 13px var(--f-hud)">Aa</button>
         <button class="iconbtn" id="jDeep" title="Deep think: smarter, slower answers" aria-label="Deep think">🧠</button>
-        <button class="iconbtn" id="jAgent" title="Agent mode: Jarvis works step by step with tools and sees each result (works with small models)" aria-label="Agent mode" style="font:700 12px var(--f-hud)">⚙</button>
         <button class="iconbtn" id="jHermes" title="Hermes mode: your messages go to the Hermes agent on your PC (real tools: web research, your files, your Brain)" aria-label="Hermes mode">⚕</button>
         <button class="iconbtn" id="jVoice" title="Voice on (tap to mute)" aria-label="Voice on or off" hidden>🔊</button>
         <button class="iconbtn" id="jClear" title="Clear conversation" aria-label="Clear conversation">⟲</button>
@@ -1809,7 +1808,7 @@ const thread = () => (C('jarvis').get('main') || {}).messages || [];
 function saveThread(msgs){ const m = memory(); return put('jarvis', 'main', {messages: msgs.slice(-40), memory: m}); }
 let pending = null, jAbort = null, jImg = null;
 S.deep = LS.get('deep', false);
-S.agent = LS.get('agentMode', true); const JQ = [];
+S.agent = true; const JQ = []; // Jarvis always works through the tool registry (lg-agent.js); classic one-shot replies are only a fallback
 
 renderers.push(function jarvis_(){
   $('#jName').textContent = aiName(); $('#fabName').textContent = aiName().replace(/\./g, '');
@@ -1829,7 +1828,7 @@ renderers.push(function jarvis_(){
   if (!hPollT && [...C('hermes').values()].some(h => h.status === 'pending' || h.status === 'running')) hermesPoll();
   if (thread().some(m => m.hid && m.content === '…')) setTimeout(hermesSettle, 0);
   $('#jVoice').hidden = !canSpeak(); $('#jVoice').classList.toggle('on', S.speak); $('#jVoice').textContent = S.speak ? '🔊' : '🔇'; $('#jVoice').title = S.speak ? 'Voice on (tap to mute)' : 'Voice muted (tap to unmute)';
-  $('#jDeep').classList.toggle('on', S.deep); $('#jAgent').classList.toggle('on', !!S.agent);
+  $('#jDeep').classList.toggle('on', S.deep);
   $('#jWave').hidden = !(VOICE.speaking || micState === 'listening');
   $('#jAttach').hidden = !S.imgOK; $('#jImgPrev').hidden = !jImg; if (jImg) $('#jImgPrev').querySelector('span').textContent = jImg.name || 'image';
   $('#jPersonas').innerHTML = PERSONAS.map(p => `<button data-pp="${p.id}" class="${p.id === persona().id ? 'on' : ''}"><b>${esc(p.name)}</b><span>${esc(p.tag)}</span></button>`).join('');
@@ -1886,7 +1885,6 @@ document.addEventListener('click', e => { if (!e.target.closest('#jPersonas,#jNa
 $('#jAudit').onclick = () => openAudit();
 $('#jStyle').onclick = () => openStyle();
 $('#jDeep').onclick = () => { S.deep = !S.deep; LS.set('deep', S.deep); toast(S.deep ? 'Deep think on: smarter, slower answers.' : 'Deep think off: fast answers.'); render(); };
-$('#jAgent').onclick = () => { S.agent = !S.agent; LS.set('agentMode', S.agent); toast(S.agent ? 'Agent mode on: step-by-step tool use, sees every result, can control the whole app.' : 'Agent mode off: classic one-shot replies.'); render(); };
 $('#jHermes').onclick = () => { S.hermes = !S.hermes; LS.set('hermesMode', S.hermes); toast(S.hermes ? (hermesOnline() ? '⚕ Hermes mode on: messages go to Hermes on your PC (full tools).' : '⚕ Hermes mode on. Your PC looks offline: messages queue until it is on.') : 'Hermes mode off: fast in-app AI. (Jarvis can still hand big jobs to Hermes.)', 4500); render(); };
 $('#jAttach').onclick = () => $('#jFile').click();
 $('#jFile').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return; if (f.size > 8e6) { toast('That image is too large (max 8 MB).'); return; } jImg = f; render(); $('#jInput').focus(); };

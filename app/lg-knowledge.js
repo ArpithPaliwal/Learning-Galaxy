@@ -154,6 +154,10 @@
 .kn-cm input[type=color]{width:38px;min-width:38px;height:34px;padding:2px;border-radius:8px}.kn-cms{padding-left:14px}
 .kn-freg{position:absolute;border-radius:22px;border:1.5px dashed color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 6%,transparent);pointer-events:none}
 .kn-freg span{position:absolute;left:16px;top:10px;font:700 15px var(--f-hud,system-ui);color:var(--c);letter-spacing:.02em}
+.kn-fem{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);text-align:center;color:#b6bdd6;background:#15161cE6;border:1px solid #3a3d4b;border-radius:14px;padding:14px 18px;line-height:1.8}
+.kn-full.embed{position:absolute;inset:0;z-index:1}.kn-full.embed .kn-fbar{padding-top:8px}
+.kn-fab{display:inline-flex;align-items:center;gap:6px;background:#2a2d3d;border:1px solid #7c9cff;color:#dfe6ff;border-radius:999px;padding:2px 4px 2px 10px;font-size:12px}
+.kn-fc.core{box-shadow:0 0 0 2px var(--c),0 0 16px color-mix(in srgb,var(--c) 60%,transparent)}
 .kn-full{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;background:#1B1C23;color:#e8eaf8;font:14px/1.4 var(--f-body,system-ui,sans-serif)}
 .kn-fbar{display:flex;gap:8px;align-items:center;padding:8px 10px;background:#15161cE6;border-bottom:1px solid #2c2e3a;flex-wrap:wrap;padding-top:max(8px,env(safe-area-inset-top))}
 .kn-fbar input{flex:1;min-width:120px;max-width:320px}.kn-fbar select{width:auto;max-width:210px}
@@ -231,14 +235,14 @@
     if (A.built) return; const host = $('#knHost'); if (!host) return; css(); A.built = true;
     host.innerHTML = `<div class="kn">
  <div class="kn-top"><h2>Atlas</h2><button class="b sm" id="knNb" title="Notion mirror status">Notion …</button><input class="kn-q" id="knQ" type="search" placeholder="Search notes — and discover new things…" autocomplete="off">
-  <button class="b" id="knRv" title="Review what is due">🔁 Review</button><button class="b" id="knIn" title="Orphans, hubs, suggestions">📊 Insights</button><button class="b" id="knFs" title="Full-screen map with cards and connections">⛶ Full screen</button><button class="b" id="knCap" title="Quick capture to Inbox">⚡ Capture</button><button class="b" id="knUndo" title="Undo (Ctrl+Z)" disabled>↶</button><button class="b pri" id="knNew">＋ New</button><button class="b" id="knMenu" title="Export, backup, Notion mirror">⋯</button>
+  <button class="b" id="knRv" title="Review what is due">🔁 Review</button><button class="b" id="knIn" title="Orphans, hubs, suggestions">📊 Insights</button><button class="b" id="knFs" title="Tiles in full screen: every card and its connections">⛶ Tiles full screen</button><button class="b" id="knCap" title="Quick capture to Inbox">⚡ Capture</button><button class="b" id="knUndo" title="Undo (Ctrl+Z)" disabled>↶</button><button class="b pri" id="knNew">＋ New</button><button class="b" id="knMenu" title="Export, backup, Notion mirror">⋯</button>
   <div class="kn-so" id="knSo"><div class="kn-ph"><b>Search</b><span id="knSq" style="color:var(--fg-3);font-size:12px"></span><button class="b sm" id="knSx">✕</button></div><div id="knSl"></div><div id="knSr"></div><div id="knSw"></div><div id="knSe"></div></div></div>
  <div class="kn-cats" id="knCats"></div>
  <div class="kn-sub" id="knSub"><button class="b on" data-p="tree">🌳 Tree</button><button class="b" data-p="explore">🕸 Explore</button><button class="b" data-p="item">📝 Item</button></div>
  <div class="kn-main">
   <section class="kn-pane on" id="knTree"></section>
   <section class="kn-pane kn-stagebox kn-stage v-2d" id="knStage">
-   <div class="kn-bar"><div class="kn-seg" id="knSeg"><button data-v="2d">🕸 2D</button><button data-v="3d">🧊 3D</button><button data-v="cards">🗂 Cards</button></div>
+   <div class="kn-bar"><div class="kn-seg" id="knSeg"><button data-v="2d">🕸 2D</button><button data-v="3d">🧊 3D</button><button data-v="cards">🗂 Cards</button><button data-v="tiles">▦ Tiles</button></div>
     <select id="knCb" title="Colour coding" style="width:auto"><option value="category">Colour: category (AI, System design, Cloud…)</option><option value="subcategory">Colour: subcategory (shades)</option><option value="type">Colour: type</option><option value="status">Colour: status</option><option value="progress">Colour: progress</option><option value="tag">Colour: tag</option><option value="custom">Colour: my colours</option></select><button class="b kn-c23" id="knFocus">Focus: all</button><button class="b kn-c23" id="knLbl">Labels: on</button><button class="b kn-c2" id="knFit">Fit</button>
     <button class="b kn-c3" id="knAuto">Auto-rotate: on</button><label class="kn-c3" style="font-size:12px;color:var(--fg-3)" title="Rotation speed">⟳ <input type="range" id="knSpd" min="0" max="4" step="0.1" value="1" style="width:100px"> <span id="knSpdV">1.0×</span></label>
     <button class="b kn-c3" id="knDir">⇄ direction</button><button class="b kn-c3" id="knFx">✨ FX: on</button></div>
@@ -418,7 +422,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   }
   function relabel() { if (A.view === '2d') G.nEls.forEach(({ g, n }) => { const x = get(n.id); if (x) g.querySelector('text').textContent = x.title.slice(0, 26); }); }
   function relabelEdges() { if (A.view !== '2d') return; G.eEls.forEach(({ tx, e }) => { if (tx && e.t === 'x') { const a = get(e.a), r = a && a.rels.find((q) => q.to === e.b); if (r) tx.textContent = r.label; } }); }
-  function catLegend(m) { const by = new Map(); A.items.filter(passF).forEach((x) => { const c = cls(x); if (!by.has(c.cat)) by.set(c.cat, new Map()); const k = c.sub || c.cat; by.get(c.cat).set(k, (by.get(c.cat).get(k) || 0) + 1); });
+  function catLegend(m, list) { const by = new Map(); (list || A.items.filter(passF)).forEach((x) => { const c = cls(x); if (!by.has(c.cat)) by.set(c.cat, new Map()); const k = c.sub || c.cat; by.get(c.cat).set(k, (by.get(c.cat).get(k) || 0) + 1); });
     return A.tax.cats.filter((c) => by.has(c.id)).map((c) => { const subs = by.get(c.id), n = [...subs.values()].reduce((a, b) => a + b, 0);
       return m === 'category' ? `<span><i style="background:${c.color}"></i>${esc(c.name)} · ${n}</span>` : `<span style="color:${c.color};font-weight:700">${esc(c.name)}:</span>` + [...subs].map(([k, v]) => { const nd = A.tax.node.get(k); return `<span><i style="background:${nd.color}"></i>${esc(nd.general ? 'general' : nd.name)} · ${v}</span>`; }).join(''); }).join(''); }
   function legend() { const L = $('#knLeg'); const m = A.colorBy; let h = '';
@@ -630,20 +634,25 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
 
   /* ----- full-screen map: dotted canvas, a small card per item, every connection drawn ----- */
   const FW = 168, FH = 64; let FS = null;
-  function openFull() {
-    if (FS) return; if (!A.items.length) return toast('Nothing to show yet — add an item first.');
-    const ov = document.createElement('div'); ov.className = 'kn-full'; ov.id = 'knFull';
-    ov.innerHTML = `<div class="kn-fbar"><b>⌬ Atlas</b><input id="knFq" type="search" placeholder="Find a card (words or meaning)…" autocomplete="off"><select id="knFcat" title="Show category"></select><select id="knFcb" title="Colour coding">${$('#knCb').innerHTML}</select><button class="b sm" id="knFgrp" title="Separate the map into one area per main category">▦ Group: on</button><select id="knFsp" title="Spacing between cards"><option value="0.85">Spacing: snug</option><option value="1">Spacing: normal</option><option value="1.35">Spacing: airy</option><option value="1.8">Spacing: very airy</option></select><button class="b sm" id="knFlb">Labels: on</button><button class="b sm" id="knFfit">Fit</button><button class="b sm" id="knFrl" title="Forget my card positions and re-arrange">Re-arrange</button><span id="knFinfo" style="color:var(--fg-3);font-size:12px"></span><button class="b sm" id="knFx2">✕ Exit</button></div>
+  /** Tiles: the dotted canvas with one small card per item and every connection drawn. opts.embed → inside the Atlas view (Tiles mode),
+   *  otherwise full screen. opts.about → show only what is about that (words + meaning) plus its direct connections. opts.category → {cat, sub}. */
+  function openFull(opts = {}) {
+    if (opts.category || (opts.about && !opts.keepFilter)) { A.filter = { cat: (opts.category && opts.category.cat) || '', sub: (opts.category && opts.category.sub) || '' }; LS.set('knFilter', A.filter); drawCats(); } // “everything about X” means everything, not X inside an old filter
+    if (FS) { if (opts.embed === false && FS.embed) setFullMode(false); else if (opts.embed === true && !FS.embed) setFullMode(true); if (opts.about !== undefined) setAbout(opts.about); else if (opts.category) { layoutFull(false); drawFull(); fitFull(); } return; }
+    if (!A.items.length) return toast('Nothing to show yet — add an item first.');
+    const ov = document.createElement('div'); ov.className = 'kn-full' + (opts.embed ? ' embed' : ''); ov.id = 'knFull';
+    ov.innerHTML = `<div class="kn-fbar"><b>⌬ Atlas</b><input id="knFq" type="search" placeholder="Find a card (words or meaning)…" autocomplete="off"><select id="knFcat" title="Show category"></select><select id="knFcb" title="Colour coding">${$('#knCb').innerHTML}</select><button class="b sm" id="knFgrp" title="Separate the map into one area per main category">▦ Group: on</button><select id="knFsp" title="Spacing between cards"><option value="0.85">Spacing: snug</option><option value="1">Spacing: normal</option><option value="1.35">Spacing: airy</option><option value="1.8">Spacing: very airy</option></select><button class="b sm" id="knFlb">Labels: on</button><button class="b sm" id="knFfit">Fit</button><button class="b sm" id="knFrl" title="Forget my card positions and re-arrange">Re-arrange</button><span id="knFinfo" style="color:var(--fg-3);font-size:12px"></span><span class="kn-fab" id="knFab" hidden></span><button class="b sm" id="knFexp"></button><button class="b sm" id="knFx2">✕ Exit</button></div>
       <div class="kn-fview" id="knFv"><div class="kn-fworld" id="knFw"><svg id="knFsvg" width="1" height="1"></svg><div id="knFcards"></div></div></div><div class="kn-leg2" id="knFl"></div>
       <div class="kn-fpanel" id="knFp" hidden></div>`;
-    document.body.append(ov); FS = { ov, v: { x: 0, y: 0, k: 1 }, pos: {}, sel: A.sel, lbl: true, q: '', group: LS.get('knFullGroup', true), spread: LS.get('knFullSpread', 1.35), regions: [] }; FS.saved = LS.get(posKey(), {});
+    (opts.embed ? $('#knStage .kn-view') : document.body).append(ov); FS = { ov, embed: !!opts.embed, about: null, v: { x: 0, y: 0, k: 1 }, pos: {}, sel: A.sel, lbl: true, q: '', group: LS.get('knFullGroup', true), spread: LS.get('knFullSpread', 1.35), regions: [] }; FS.saved = LS.get(posKey(), {});
     $('#knFcb', ov).value = A.colorBy; layoutFull(false); drawFull(); fitFull();
-    try { ov.requestFullscreen && ov.requestFullscreen().catch(() => {}); } catch (e) { /* the overlay itself already fills the window */ }
-    const close = () => { if (!FS) return; document.removeEventListener('keydown', onKey, true); document.removeEventListener('fullscreenchange', onFs); try { document.fullscreenElement && document.exitFullscreen(); } catch (e) { /* ignore */ } ov.remove(); FS = null; drawAll(); };
-    const onKey = (e) => { if (e.key === 'Escape' && !/INPUT/.test((document.activeElement || {}).tagName || '')) { e.stopPropagation(); close(); } };
-    const onFs = () => { if (!document.fullscreenElement && FS) close(); };
+    if (!opts.embed) { try { ov.requestFullscreen && ov.requestFullscreen().catch(() => {}); } catch (e) { /* the overlay itself already fills the window */ } }
+    const close = () => { if (!FS) return; if (!FS.embed && A.view === 'tiles' && S.tab === 'atlas') { setFullMode(true); return; } /* full screen → back to the Tiles view */ document.removeEventListener('keydown', onKey, true); document.removeEventListener('fullscreenchange', onFs); try { document.fullscreenElement && document.exitFullscreen(); } catch (e) { /* ignore */ } ov.remove(); FS = null; drawAll(); };
+    const onKey = (e) => { if (FS && FS.embed) return; if (e.key === 'Escape' && !/INPUT/.test((document.activeElement || {}).tagName || '')) { e.stopPropagation(); close(); } };
+    const onFs = () => { if (!document.fullscreenElement && FS && !FS.embed) close(); };
     document.addEventListener('keydown', onKey, true); document.addEventListener('fullscreenchange', onFs); FS.close = close;
-    $('#knFx2', ov).onclick = close; $('#knFfit', ov).onclick = fitFull; $('#knFlb', ov).onclick = (e) => { FS.lbl = !FS.lbl; e.target.textContent = 'Labels: ' + (FS.lbl ? 'on' : 'off'); drawFull(); };
+    $('#knFx2', ov).onclick = close; $('#knFexp', ov).onclick = () => setFullMode(!FS.embed); syncFullMode();
+    if (opts.about) setAbout(opts.about); $('#knFfit', ov).onclick = fitFull; $('#knFlb', ov).onclick = (e) => { FS.lbl = !FS.lbl; e.target.textContent = 'Labels: ' + (FS.lbl ? 'on' : 'off'); drawFull(); };
     $('#knFrl', ov).onclick = () => { FS.saved = {}; LS.set(posKey(), {}); layoutFull(true); drawFull(); fitFull(); };
     const fc = $('#knFcat', ov); fc.innerHTML = `<option value="">All categories</option>` + A.tax.cats.map((c) => `<option value="${esc(c.id)}|">${esc(c.name)}</option>${c.subs.map((y) => `<option value="${esc(c.id)}|${esc(y.id)}">— ${esc(c.name)} › ${esc(y.name)}</option>`).join('')}`).join('');
     fc.value = A.filter.cat ? A.filter.cat + '|' + (A.filter.sub || '') : ''; fc.onchange = () => { const [c, sb] = (fc.value || '|').split('|'); setFilter(c, sb); };
@@ -654,8 +663,20 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
     $('#knFq', ov).onkeydown = (e) => { if (e.key === 'Enter' && FS.q) { const m = A.items.find((x) => (x.title + ' ' + x.notes).toLowerCase().includes(FS.q)) || (FS.semHits && get([...FS.semHits][0])); if (m) { FS.sel = m.id; centerOn(m.id); paintFull(); showFp(); } } else if (e.key === 'Escape') { e.target.value = ''; FS.q = ''; e.target.blur(); paintFull(); } };
     panZoomFull();
   }
+  function syncFullMode() { const b = $('#knFexp', FS.ov); b.textContent = FS.embed ? '⛶ Full screen' : '⤡ Show inside Atlas'; $('#knFx2', FS.ov).hidden = FS.embed; }
+  function setFullMode(embed) { if (!FS) return; FS.embed = embed; FS.ov.classList.toggle('embed', embed);
+    if (embed) { try { document.fullscreenElement && document.exitFullscreen(); } catch (e) { /* ignore */ } if (A.view !== 'tiles') { A.view = 'tiles'; LS.set('knView', 'tiles'); const st = $('#knStage'); ['2d', '3d', 'cards', 'tiles'].forEach((v) => st.classList.toggle('v-' + v, v === 'tiles')); $$('#knSeg button').forEach((x) => x.classList.toggle('on', x.dataset.v === 'tiles')); cancelAnimationFrame(T.raf); } if (narrow()) pane('explore'); const host = $('#knStage .kn-view'); if (host) host.append(FS.ov); }
+    else { document.body.append(FS.ov); try { FS.ov.requestFullscreen && FS.ov.requestFullscreen().catch(() => {}); } catch (e) { /* fills the window anyway */ } }
+    syncFullMode(); setTimeout(fitFull, 60); }
+  /** Focus the tiles on a subject: word matches + meaning matches, plus their parents, children and linked items. */
+  async function setAbout(q) { q = String(q || '').trim(); if (!FS) return; if (!q) { FS.about = null; aboutChip(); layoutFull(false); drawFull(); fitFull(); return []; }
+    const core = new Set(Core.search(A.items, q).map((r) => r.id)); if (window.LGSemCore) window.LGSemCore.rank(q, semDocs(), { limit: 30 }).forEach((r) => core.add(r.id)); FS.about = { q, core, ids: grow(core) }; aboutChip(); layoutFull(false); drawFull(); fitFull();
+    if (window.LGSemantic && window.LGSemantic.enabled()) { const r = await window.LGSemantic.search(q, semDocs(), { limit: 30, wait: 9000 }); if (FS && FS.about && FS.about.q === q) { r.results.filter((x) => x.why !== 'words' ? x.sem >= 0.3 || x.score >= 0.3 : true).forEach((x) => core.add(x.id)); FS.about = { q, core, ids: grow(core) }; aboutChip(); layoutFull(false); drawFull(); fitFull(); } }
+    return [...core]; }
+  function grow(core) { const ids = new Set(core); for (const id of core) { const x = get(id); if (!x) continue; if (x.parent) ids.add(x.parent); x.rels.forEach((r) => ids.add(r.to)); Core.incoming(A.items, id).forEach((r) => ids.add(r.from)); kids(id).forEach((k) => ids.add(k.id)); } return ids; }
+  function aboutChip() { const c = $('#knFab', FS.ov); if (!FS.about) { c.hidden = true; return; } c.hidden = false; c.innerHTML = `About “${esc(FS.about.q)}” · ${FS.about.core.size} + ${FS.about.ids.size - FS.about.core.size} connected <button class="b sm" title="Show everything">✕</button>`; c.querySelector('button').onclick = () => setAbout(''); }
   const posKey = () => 'knFullPos.' + (FS && FS.group ? 'g' : 'f') + '.' + (FS ? FS.spread : 1); // your dragged positions are kept per layout mode
-  const fullItems = () => A.items.filter(passF);
+  const fullItems = () => A.items.filter((x) => passF(x) && (!FS || !FS.about || FS.about.ids.has(x.id)));
   function layoutFull(force) { const list = fullItems(); FS.regions = [];
     let L; if (FS.group) { const g = Core.layoutGroups(list, (x) => cls(x).cat, { w: FW, h: FH, spread: FS.spread, order: A.tax.cats.map((c) => c.id) }); L = g.pos; FS.regions = g.regions; } else L = Core.layoutCards(list, { w: FW, h: FH, spread: FS.spread });
     FS.pos = {}; list.forEach((x) => { FS.pos[x.id] = (!force && FS.saved[x.id]) || L[x.id]; }); }
@@ -670,7 +691,8 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
     svg.innerHTML = e + FS.edges.map((ed, i) => `<g data-e="${i}"><path class="${ed.t === 'h' ? 'kn-eh' : 'kn-ex'}" ${ed.t === 'x' ? 'marker-end="url(#knFa)"' : ''}/>${ed.t === 'x' ? `<text class="kn-el">${esc(ed.l)}</text>` : ''}</g>`).join('');
     cards.querySelectorAll('.kn-fc').forEach((c) => c.addEventListener('pointerdown', (ev) => cardDown(ev, c)));
     cards.querySelectorAll('.kn-fc').forEach((c) => c.ondblclick = () => { const id = c.dataset.id; FS.close(); select(id, true); });
-    $('#knFl', ov).innerHTML = A.colorBy === 'category' || A.colorBy === 'subcategory' ? catLegend(A.colorBy) : A.colorBy === 'type' || A.colorBy === 'custom' ? Object.entries(TYPE_NAME).map(([k, v]) => `<span><i style="background:${COL[k]}"></i>${v}</span>`).join('') : A.colorBy === 'status' ? Object.entries(Core.STATUS_COLORS).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('') : A.colorBy === 'progress' ? '<span>0% <i style="width:90px;height:8px;border-radius:4px;background:linear-gradient(90deg,#E34B5E,#E6C84A,#4BD98E)"></i> 100%</span>' : '<span>colour follows each item’s first tag</span>';
+    $('#knFl', ov).innerHTML = A.colorBy === 'category' || A.colorBy === 'subcategory' ? catLegend(A.colorBy, fullItems()) : A.colorBy === 'type' || A.colorBy === 'custom' ? Object.entries(TYPE_NAME).map(([k, v]) => `<span><i style="background:${COL[k]}"></i>${v}</span>`).join('') : A.colorBy === 'status' ? Object.entries(Core.STATUS_COLORS).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('') : A.colorBy === 'progress' ? '<span>0% <i style="width:90px;height:8px;border-radius:4px;background:linear-gradient(90deg,#E34B5E,#E6C84A,#4BD98E)"></i> 100%</span>' : '<span>colour follows each item’s first tag</span>';
+    { let em = $('#knFem', ov); if (!fullItems().length) { if (!em) { em = document.createElement('div'); em.id = 'knFem'; em.className = 'kn-fem'; $('#knFv', ov).append(em); } em.innerHTML = `Nothing to show${FS.about ? ' about “' + esc(FS.about.q) + '”' : ''}${A.filter.cat ? ' in ' + esc(clsName({ catName: A.tax.node.get(A.filter.cat).name, subName: A.filter.sub ? A.tax.node.get(A.filter.sub).name : '' })) : ''}.<br><button class="b sm" id="knFemX">Show everything</button>`; $('#knFemX', em).onclick = () => { FS.about = null; aboutChip(); setFilter('', ''); }; } else if (em) em.remove(); }
     $('#knFinfo', ov).textContent = `${fullItems().length} cards · ${FS.edges.filter((e) => e.t === 'x').length} links · drag cards · scroll to zoom · double-click opens`;
     paintFull(); showFp();
   }
@@ -678,7 +700,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
     const k1 = Math.min(f(sx), f(sy)) * 1.0, ex = A1.x + dx * k1, ey = A1.y + dy * k1, ex2 = B1.x - dx * k1, ey2 = B1.y - dy * k1; const mx = (ex + ex2) / 2, my = (ey + ey2) / 2, nx = -dy * 0.12, ny = dx * 0.12; return { d: `M${ex},${ey} Q${mx + nx},${my + ny} ${ex2},${ey2}`, mx: mx + nx / 2, my: my + ny / 2 }; }
   function paintFull() {
     const ov = FS.ov, v = FS.v; $('#knFw', ov).style.transform = `translate(${v.x}px,${v.y}px) scale(${v.k})`; const view = $('#knFv', ov); view.style.backgroundSize = `${28 * v.k}px ${28 * v.k}px`; view.style.backgroundPosition = `${v.x}px ${v.y}px`; view.style.imageRendering = v.k >= 1.5 ? 'pixelated' : 'auto';
-    const sel = FS.sel && get(FS.sel) ? FS.sel : null; const near = new Set(); if (sel) { near.add(sel); const x = get(sel); if (x.parent) near.add(x.parent); A.items.forEach((o) => { if (o.parent === sel) near.add(o.id); }); x.rels.forEach((r) => near.add(r.to)); Core.incoming(A.items, sel).forEach((r) => near.add(r.from)); }
+    const sel = FS.sel && get(FS.sel) ? FS.sel : null; const near = new Set(); ov.querySelectorAll('.kn-fc').forEach((c) => c.classList.toggle('core', !!(FS.about && FS.about.core.has(c.dataset.id)))); if (sel) { near.add(sel); const x = get(sel); if (x.parent) near.add(x.parent); A.items.forEach((o) => { if (o.parent === sel) near.add(o.id); }); x.rels.forEach((r) => near.add(r.to)); Core.incoming(A.items, sel).forEach((r) => near.add(r.from)); }
     const q = FS.q; const hit = (x) => !q || (x.title + ' ' + x.notes + ' ' + x.meta.tags.join(' ')).toLowerCase().includes(q) || !!(FS.semHits && FS.semHits.has(x.id));
     ov.querySelectorAll('.kn-fc').forEach((c) => { const x = get(c.dataset.id); const dim = (sel && !near.has(x.id)) || !hit(x); c.classList.toggle('dim', !!dim); c.classList.toggle('sel', x.id === sel); c.classList.toggle('hit', !!q && hit(x)); });
     ov.querySelectorAll('[data-e]').forEach((g) => { const ed = FS.edges[+g.dataset.e]; const pth = edgePath(ed.a, ed.b); const path = g.querySelector('path'); path.setAttribute('d', pth.d);
@@ -712,13 +734,14 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   /* ------------------------------------------------------------------ view switching + wiring */
   function setView(v) { A.view = v; LS.set('knView', v); drawView(); if (v === '2d') setTimeout(fit, 80); }
   const sigOf = () => A.items.map((x) => x.id + '|' + x.parent + '|' + x.type + '|' + x.rels.map((r) => r.to + '>' + r.label).join(',')).join(';');
-  function drawView() { A.sig = sigOf(); const st = $('#knStage'); ['2d', '3d', 'cards'].forEach((v) => st.classList.toggle('v-' + v, A.view === v)); $$('#knSeg button').forEach((b) => b.classList.toggle('on', b.dataset.v === A.view)); cancelAnimationFrame(T.raf); hideHc();
-    if (A.view === '2d') drawGraph(true); else if (A.view === '3d') { build3d(); legend(); start3(); } else drawCards(); }
+  function drawView() { A.sig = sigOf(); const st = $('#knStage'); ['2d', '3d', 'cards', 'tiles'].forEach((v) => st.classList.toggle('v-' + v, A.view === v)); $$('#knSeg button').forEach((b) => b.classList.toggle('on', b.dataset.v === A.view)); cancelAnimationFrame(T.raf); hideHc();
+    if (A.view !== 'tiles' && FS && FS.embed) FS.close();
+    if (A.view === '2d') drawGraph(true); else if (A.view === '3d') { build3d(); legend(); start3(); } else if (A.view === 'tiles') { if (!FS) openFull({ embed: true }); else { layoutFull(false); drawFull(); } } else drawCards(); }
   function drawAll() { drawCats(); drawTree(); drawItem(); drawView(); }
   function syncUi() { $('#knSpd').value = ui.speed; $('#knSpdV').textContent = Number(ui.speed).toFixed(1) + '×'; $('#knFx').textContent = '✨ FX: ' + (ui.fx ? 'on' : 'off'); $('#knAuto').textContent = 'Auto-rotate: ' + (ui.auto ? 'on' : 'off'); }
   function wire() {
     $('#knQ').addEventListener('input', onQuery); $('#knQ').addEventListener('focus', () => { if ($('#knQ').value.trim()) $('#knSo').classList.add('show'); });
-    $('#knFs').onclick = openFull; $('#knRv').onclick = reviewModal; $('#knIn').onclick = insightsModal; $('#knNb').onclick = menu;
+    $('#knFs').onclick = () => openFull({ embed: false }); $('#knRv').onclick = reviewModal; $('#knIn').onclick = insightsModal; $('#knNb').onclick = menu;
     $('#knSx').onclick = closeSearch; $('#knNew').onclick = () => addItem(null); $('#knCap').onclick = captureModal; $('#knMenu').onclick = menu; $('#knUndo').onclick = undo;
     $$('#knSeg button').forEach((b) => b.onclick = () => setView(b.dataset.v)); $$('#knSub button').forEach((b) => b.onclick = () => pane(b.dataset.p));
     $('#knFocus').onclick = (e) => { A.focus = !A.focus; e.target.textContent = 'Focus: ' + (A.focus ? 'selected + neighbours' : 'all'); G.moved = false; drawView(); };
@@ -733,16 +756,17 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
 
   /* ------------------------------------------------------------------ renderer (called by the app on every data change) */
   K.renderers.push(function atlas_() {
-    if (S.tab !== 'atlas') { cancelAnimationFrame(T.raf); hideHc(); return; }
+    if (S.tab !== 'atlas') { cancelAnimationFrame(T.raf); hideHc(); if (FS && FS.embed) FS.close(); return; }
     shell(); if (!A.built) return; refresh();
     if (window.LGSemantic && A.items.length && A.primed !== A.items.length) { A.primed = A.items.length; window.LGSemantic.prime(semDocs()); }
     drawCats(); drawTree(); drawItem();
     const sig = sigOf();
     if (A.view === 'cards') drawCards();
+    else if (A.view === 'tiles') { if (!FS) openFull({ embed: true }); else if (sig !== A.sig) { A.sig = sig; layoutFull(false); drawFull(); } }
     else if (sig !== A.sig) { A.sig = sig; if (A.view === '2d') drawGraph(true); else { build3d(); start3(); } }
     else if (A.view === '2d') { relabel(); relabelEdges(); }
     else if (!T.raf) start3();
     updUndo(); nbBadge(); autoMirror(); const rv = $('#knRv'); if (rv) rv.textContent = '🔁 Review' + (A.items.filter(isDue).length ? ' (' + A.items.filter(isDue).length + ')' : ''); });
-  A.api = { refresh, create, edit, editMany, remove, undo, capture, select, setView, get, Core, setFilter, openFull };
+  A.api = { refresh, create, edit, editMany, remove, undo, capture, select, setView, get, Core, setFilter, openFull, tilesAbout: (q) => (FS ? setAbout(q) : Promise.resolve([])) };
   render();
 })();

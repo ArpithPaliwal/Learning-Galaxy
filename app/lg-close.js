@@ -14,7 +14,7 @@
     { id: 'modal', open: () => vis($('#modal')), close: call('closeModal', () => { $('#modal').hidden = true; const s = $('#scrim'); if (s) s.hidden = true; }) },
     { id: 'panel', open: () => !!$('.lg-panel') && vis($('.lg-panel')), close: () => { const m = $('.lg-panel'); const host = m && m.closest('.modal[data-lgclose]'); if (host) host.dispatchEvent(new MouseEvent('click', { bubbles: true })); } },
     { id: 'cmd', open: () => vis($('#cmd')), close: call('cmdClose', () => { $('#cmd').hidden = true; }) },
-    { id: 'fullAtlas', open: () => !!$('#knFull'), close: click('#knFx2') },
+    { id: 'fullAtlas', open: () => !!$('#knFull') && !$('#knFull').classList.contains('embed'), close: click('#knFx2') },
     { id: 'atlasSearch', open: () => !!$('#knSo.show'), close: click('#knSx') },
     { id: 'atlasCard', open: () => { const h = $('#knHc'); return !!h && h.classList.contains('pin') && h.style.display === 'block'; }, close: click('#knHx') },
     { id: 'personas', open: () => vis($('#jPersonas')), close: () => { $('#jPersonas').hidden = true; } },

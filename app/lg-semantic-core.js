@@ -24,6 +24,7 @@
     [/\b(smaller (sub)?problems|remember(ing)? answers|overlapping|memo(ize|isation|ization))\b/i, ['dynamic programming', 'memoization']],
     [/\b(learn(s)? from (its |their )?mistakes|how (neural )?(nets|networks) learn|update the weights|training loop)\b/i, ['backpropagation', 'gradient descent', 'loss']],
     [/\b(adapt|customi[sz]e|teach|specialize) (a |the )?(big |large |pretrained )?(model|llm)\b|\bcheaply (adapt|train)\b/i, ['fine-tuning', 'lora', 'adapters']],
+    [/\b(fine[- ]?tun\w*|post[- ]?training|peft)\b/i, ['fine-tuning', 'lora', 'low-rank', 'adapters', 'instruction', 'rlhf', 'dpo', 'pretrained']],
     [/\b(text (in)?to numbers|meaning as numbers|similar (meaning|sentences)|semantic)\b/i, ['embeddings', 'vectors', 'cosine similarity']],
     [/\b(model (uses|calls) tools|takes actions|autonomous|does tasks (by itself|for me)|agentic)\b/i, ['agents', 'tool use', 'function calling']],
     [/\b(write better prompts|ask the model|instructions? to (the )?(model|ai)|few examples)\b/i, ['prompt engineering', 'few-shot']],

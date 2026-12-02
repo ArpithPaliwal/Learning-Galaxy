@@ -23,7 +23,7 @@ The app answers `RESULT: {"ok":true,"result":…}` or `{"ok":false,"error":…,"
 - **Small prompt**: `systemPrompt()` is about 7k characters (~1.8k tokens) for the 44 in-app tools and 3.6k for the 17 headless ones, including two worked examples (`node scripts/galaxy-tools.mjs prompt`).
 
 ## Using it
-- **Jarvis**: just talk. ⚙ toggles Agent mode (off = the old one-shot `actions` block). Messages sent while it is busy are queued.
+- **Jarvis**: just talk. Jarvis always works through the tools (the old one-shot `actions` block is only a fallback if the tool scripts fail to load). Its prompt starts with an APP MAP of every screen and feature, so it never claims something is impossible. Messages sent while it is busy are queued.
 - **Hermes / Claude Code** (outside the app): `node scripts/galaxy-tools.mjs catalog | prompt | call <tool> '<json>'`, or pipe a model’s raw reply to
   `… step`. Needs `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` (the same cloud secrets). Delete needs `GALAXY_ALLOW_DELETE=1`.
 - **Any other agent / model**: give it `systemPrompt()` and run `AgentCore.run({llm, reg, goal})` — `llm(messages) → text` is the only thing you supply.
@@ -52,3 +52,5 @@ back-off. Long runs are **compacted** (older steps folded into one summary line 
 and it never hears itself. While it speaks, tap the orb or ⏭ to interrupt and talk; ■ ends the conversation. The mic button is lit only while it is really
 listening. Errors (blocked mic, no recognition) end talk mode with a clear message instead of a mic that only *looks* on. Uses the browser’s speech
 recognition (Chrome/Edge, Android Chrome) and speech synthesis, with a watchdog for phones that never report the end of speech.
+
+- `atlas_tiles {about, category, fullscreen}`: open the Tiles map showing everything about a subject (by meaning) plus its connections, e.g. “open everything about fine tuning in full screen”.
