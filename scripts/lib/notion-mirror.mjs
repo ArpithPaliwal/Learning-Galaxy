@@ -39,7 +39,7 @@ const sel = (name) => (name ? { select: { name: String(name).replace(/,/g, ' ').
 
 export function contentHash(item, items) {
   const path = core.pathOf(items, item.id).map((a) => a.title).join(' / ');
-  return createHash('sha256').update(JSON.stringify([item.title, item.type, item.parent || '', path, item.meta.status, item.meta.progress, item.meta.tags, !!item.meta.pinned, item.meta.color || '', item.notes, item.links, item.rels, item.topicRef || ''])).digest('hex').slice(0, 32);
+  return createHash('sha256').update(JSON.stringify([item.title, item.type, item.parent || '', path, item.meta.status, item.meta.progress, item.meta.tags, !!item.meta.pinned, item.meta.color || '', core.domainOf(items, item), item.notes, item.links, item.rels, item.topicRef || ''])).digest('hex').slice(0, 32);
 }
 export function itemProps(item, items, archived = false) {
   const path = core.pathOf(items, item.id).map((a) => a.title).join(' / ');
@@ -51,6 +51,7 @@ export function itemProps(item, items, archived = false) {
     Tags: { multi_select: item.meta.tags.slice(0, 50).map((t) => ({ name: t.replace(/,/g, ' ').slice(0, 100) })) },
     Pinned: { checkbox: !!item.meta.pinned },
     Color: sel(item.meta.color ? core.colorName(item.meta.color) : ''),
+    Domain: sel(core.DOMAIN_BY[core.domainOf(items, item)].name),
     Notes: rt(item.notes),
     Links: rt(item.links.map((l) => (l.label ? l.label + ' | ' : '') + l.url).join('\n')),
     'Relations (label>ID)': rt(item.rels.map((r) => r.label + '>' + r.to).join('; ')),
@@ -91,7 +92,7 @@ export async function findSection(notion, bookId, sectionTitle = SECTION_TITLE) 
 }
 const DB_PROPS = () => ({
   Name: { title: {} }, 'Galaxy ID': { rich_text: {} }, Type: { select: {} }, 'Parent ID': { rich_text: {} }, Path: { rich_text: {} }, Status: { select: {} },
-  Progress: { number: { format: 'percent' } }, Tags: { multi_select: {} }, Pinned: { checkbox: {} }, Color: { select: {} }, Notes: { rich_text: {} }, Links: { rich_text: {} },
+  Progress: { number: { format: 'percent' } }, Tags: { multi_select: {} }, Pinned: { checkbox: {} }, Color: { select: {} }, Domain: { select: {} }, Notes: { rich_text: {} }, Links: { rich_text: {} },
   'Relations (label>ID)': { rich_text: {} }, 'Topic ref': { rich_text: {} }, Updated: { date: {} }, 'Archived in Galaxy': { checkbox: {} }, 'Content hash': { rich_text: {} }, 'Rel hash': { rich_text: {} },
 });
 export async function ensureSection(notion, bookId, sectionTitle = SECTION_TITLE) {

@@ -1,0 +1,63 @@
+# Atlas research: Claude Code searches the web + YouTube and attaches REAL resources to Atlas items (append-only, via scripts/atlas-attach.mjs).
+# Triggers: Atlas > ⋯ > Research all, the "Find resources with Claude" button on an item, agents (atlas_research tool), Mondays, or Actions > Run workflow.
+# Secrets (same as the cloud job): CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY), SUPABASE_URL, SUPABASE_SERVICE_KEY (LG_USER_ID only if several users).
+name: Atlas research
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: an Atlas item id, or "all" (a batch of up to 12 items that have the fewest resources)
+        required: false
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atlas-research
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      LG_USER_ID: ${{ secrets.LG_USER_ID }}
+      SCOPE: ${{ inputs.scope || 'all' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Check setup
+        id: setup
+        env:
+          HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          if [ "$HAS_CLAUDE" != "true" ]; then echo "::error::Missing repo secret CLAUDE_CODE_OAUTH_TOKEN (see docs/SETUP.md)"; exit 1; fi
+          if ! echo "$SCOPE" | grep -Eq '^(all|[A-Za-z0-9_.~:@+-]{1,200})$'; then echo "::error::bad scope"; exit 1; fi
+          n=$(node scripts/atlas-attach.mjs list 1 | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s||'[]').length))") || n=0
+          if [ "$n" = "0" ]; then echo "::notice::Nothing to research right now (empty Atlas, or everything was researched in the last 14 days)."; echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Claude researches
+        if: steps.setup.outputs.skip != 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          set -uo pipefail
+          PROMPT="$(cat jobs/atlas-research.md)
+
+          ## This run
+          SCOPE is \"$SCOPE\". Today is $(date +%F)."
+          npx -y @anthropic-ai/claude-code@latest -p "$PROMPT" \
+            --model sonnet --max-turns 120 --permission-mode acceptEdits \
+            --allowedTools 'Read,Write,WebSearch,WebFetch,Bash(node scripts/atlas-attach.mjs:*),Bash(mktemp:*),Bash(cat:*),Bash(rm /tmp/*)' \
+            | tee "$RUNNER_TEMP/out.md"
+          echo "### Atlas research ($SCOPE)" >> "$GITHUB_STEP_SUMMARY"; tail -c 4000 "$RUNNER_TEMP/out.md" >> "$GITHUB_STEP_SUMMARY"

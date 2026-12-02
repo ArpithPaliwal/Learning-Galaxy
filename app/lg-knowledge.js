@@ -13,9 +13,9 @@
   const COL = { area: '#FFB547', topic: '#5EC8FF', concept: '#B48CFF', resource: '#3DDC97', project: '#FF7A90', note: '#9AA3C7' };
   const TYPE_NAME = { area: 'Area', topic: 'Topic', concept: 'Concept', resource: 'Resource', project: 'Project', note: 'Note' };
   const COLLECTION = Core.COLLECTION;
-  const colr = (x) => (x ? Core.colorFor(x, A.colorBy) : '#9AA3C7');
+  const colr = (x) => (x ? Core.colorFor(x, A.colorBy, A.map) : '#9AA3C7');
   const A = { sel: null, view: LS.get('knView', '2d'), pane: 'tree', q: '', collapsed: LS.get('knCollapsed', {}), cardType: 'all', cardSort: 'tree',
-    colorBy: LS.get('knColorBy', 'type'), focus: false, lbl: true, items: [], map: new Map(), undo: [], best: null, web: [], webSeq: 0, hover: null, built: false, pend: new Map() };
+    colorBy: LS.get('knColorBy', 'domain'), focus: false, lbl: true, items: [], map: new Map(), undo: [], best: null, web: [], webSeq: 0, hover: null, built: false, pend: new Map() };
   window.LGAtlas = A;
   const short = (t) => String(t);
   const narrow = () => { const h = $('#knHost'); return !!h && h.clientWidth < 700; };
@@ -136,6 +136,25 @@
 #knSvg,#knCv{touch-action:none}
 .v-2d #knSvg,.v-3d #knCv{display:block} .v-cards #knCards{display:block}
 #knCards{overflow:auto;padding:10px;background:var(--bg)}
+.kn-full{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;background:#1B1C23;color:#e8eaf8;font:14px/1.4 var(--f-body,system-ui,sans-serif)}
+.kn-fbar{display:flex;gap:8px;align-items:center;padding:8px 10px;background:#15161cE6;border-bottom:1px solid #2c2e3a;flex-wrap:wrap;padding-top:max(8px,env(safe-area-inset-top))}
+.kn-fbar input{flex:1;min-width:120px;max-width:320px}.kn-fbar select{width:auto;max-width:210px}
+.kn-fview{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;cursor:grab;background-color:#1B1C23;background-image:radial-gradient(circle,#38383D 1.6px,transparent 2.2px);background-size:28px 28px}
+.kn-fview:active{cursor:grabbing}
+.kn-fworld{position:absolute;left:0;top:0;transform-origin:0 0}
+.kn-fworld svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.kn-eh{fill:none;stroke:#3d4580}.kn-ex{fill:none;stroke:#c58cff;stroke-dasharray:6 5}
+.kn-el{fill:#d9b8ff;font-size:11px;text-anchor:middle;paint-order:stroke;stroke:#1B1C23;stroke-width:3px}
+.kn-fc{position:absolute;width:168px;height:64px;box-sizing:border-box;padding:6px 9px 8px;border-radius:10px;background:#23252fF2;border:1px solid #3a3d4b;border-left:4px solid var(--c);cursor:pointer;user-select:none;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 2px 10px #0008;transition:opacity .15s,box-shadow .15s}
+.kn-fc:hover{box-shadow:0 0 0 1px var(--c),0 4px 16px #000a;z-index:3}
+.kn-fc.sel{box-shadow:0 0 0 2px #fff,0 0 18px var(--c);z-index:4}.kn-fc.dim{opacity:.22}.kn-fc.hit{box-shadow:0 0 0 2px #ffe08a}
+.kn-fct{font-weight:600;font-size:12.5px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.kn-fcm{display:flex;justify-content:space-between;font-size:10.5px;color:#9aa0b8;gap:6px}.kn-fcm span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kn-fcp{height:3px;border-radius:2px;background:#ffffff1c;overflow:hidden}.kn-fcp i{display:block;height:100%;background:var(--c)}
+.kn-leg2{position:absolute;left:10px;bottom:10px;display:flex;gap:10px;flex-wrap:wrap;max-width:60%;font-size:11px;color:#b6bdd6;background:#10111699;padding:6px 9px;border-radius:9px;pointer-events:none}.kn-leg2 i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.kn-fpanel{position:absolute;right:10px;bottom:10px;width:min(340px,calc(100% - 20px));max-height:55%;overflow:auto;background:#171821F2;border:1px solid #3a3d4b;border-radius:12px;padding:10px;z-index:5;box-shadow:0 8px 30px #000a}
+.kn-chip{display:inline-flex;gap:4px;background:#262836;border:1px solid #3a3d4b;border-radius:12px;padding:1px 8px;margin:0 4px 4px 0;cursor:pointer}.kn-chip i{color:#c58cff;font-style:normal}
+@media(max-width:700px){.kn-fbar{gap:6px;padding:6px 8px}.kn-fbar b{display:none}.kn-fbar input{min-width:0;flex:1 1 120px}.kn-fbar select{max-width:150px;font-size:12px}#knFinfo{display:none}.kn-leg2{max-width:96%;left:6px;bottom:6px;font-size:10px;gap:6px}.kn-full.hasfp .kn-leg2{display:none}.kn-fpanel{right:6px;left:6px;width:auto;bottom:6px;max-height:42%}}
 .kn-legend{position:absolute;left:8px;bottom:8px;font-size:11px;color:#9EC0DD;background:#02060fcc;padding:5px 8px;border-radius:8px;display:flex;gap:8px;flex-wrap:wrap;max-width:92%;pointer-events:none;z-index:2}
 .v-cards .kn-legend{display:none} .kn-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px}
 .kn-hint{position:absolute;right:8px;top:6px;font-size:11px;color:#9EC0DD;pointer-events:none;display:none}
@@ -194,14 +213,14 @@
     if (A.built) return; const host = $('#knHost'); if (!host) return; css(); A.built = true;
     host.innerHTML = `<div class="kn">
  <div class="kn-top"><h2>Atlas</h2><button class="b sm" id="knNb" title="Notion mirror status">Notion …</button><input class="kn-q" id="knQ" type="search" placeholder="Search notes — and discover new things…" autocomplete="off">
-  <button class="b" id="knRv" title="Review what is due">🔁 Review</button><button class="b" id="knIn" title="Orphans, hubs, suggestions">📊 Insights</button><button class="b" id="knCap" title="Quick capture to Inbox">⚡ Capture</button><button class="b" id="knUndo" title="Undo (Ctrl+Z)" disabled>↶</button><button class="b pri" id="knNew">＋ New</button><button class="b" id="knMenu" title="Export, backup, Notion mirror">⋯</button>
+  <button class="b" id="knRv" title="Review what is due">🔁 Review</button><button class="b" id="knIn" title="Orphans, hubs, suggestions">📊 Insights</button><button class="b" id="knFs" title="Full-screen map with cards and connections">⛶ Full screen</button><button class="b" id="knCap" title="Quick capture to Inbox">⚡ Capture</button><button class="b" id="knUndo" title="Undo (Ctrl+Z)" disabled>↶</button><button class="b pri" id="knNew">＋ New</button><button class="b" id="knMenu" title="Export, backup, Notion mirror">⋯</button>
   <div class="kn-so" id="knSo"><div class="kn-ph"><b>Search</b><span id="knSq" style="color:var(--fg-3);font-size:12px"></span><button class="b sm" id="knSx">✕</button></div><div id="knSl"></div><div id="knSr"></div><div id="knSw"></div><div id="knSe"></div></div></div>
  <div class="kn-sub" id="knSub"><button class="b on" data-p="tree">🌳 Tree</button><button class="b" data-p="explore">🕸 Explore</button><button class="b" data-p="item">📝 Item</button></div>
  <div class="kn-main">
   <section class="kn-pane on" id="knTree"></section>
   <section class="kn-pane kn-stagebox kn-stage v-2d" id="knStage">
    <div class="kn-bar"><div class="kn-seg" id="knSeg"><button data-v="2d">🕸 2D</button><button data-v="3d">🧊 3D</button><button data-v="cards">🗂 Cards</button></div>
-    <select id="knCb" title="Colour coding" style="width:auto"><option value="type">Colour: type</option><option value="status">Colour: status</option><option value="progress">Colour: progress</option><option value="tag">Colour: tag</option><option value="custom">Colour: my colours</option></select><button class="b kn-c23" id="knFocus">Focus: all</button><button class="b kn-c23" id="knLbl">Labels: on</button><button class="b kn-c2" id="knFit">Fit</button>
+    <select id="knCb" title="Colour coding" style="width:auto"><option value="domain">Colour: domain (AI parts, system design, DSA…)</option><option value="type">Colour: type</option><option value="status">Colour: status</option><option value="progress">Colour: progress</option><option value="tag">Colour: tag</option><option value="custom">Colour: my colours</option></select><button class="b kn-c23" id="knFocus">Focus: all</button><button class="b kn-c23" id="knLbl">Labels: on</button><button class="b kn-c2" id="knFit">Fit</button>
     <button class="b kn-c3" id="knAuto">Auto-rotate: on</button><label class="kn-c3" style="font-size:12px;color:var(--fg-3)" title="Rotation speed">⟳ <input type="range" id="knSpd" min="0" max="4" step="0.1" value="1" style="width:100px"> <span id="knSpdV">1.0×</span></label>
     <button class="b kn-c3" id="knDir">⇄ direction</button><button class="b kn-c3" id="knFx">✨ FX: on</button></div>
    <div class="kn-view"><svg id="knSvg"></svg><canvas id="knCv"></canvas><div id="knCards"></div><div class="kn-hint">hover a node for its card · drag to rotate · scroll / pinch to zoom</div><div class="kn-legend" id="knLeg"></div></div>
@@ -255,6 +274,7 @@
  <div style="font-size:11px;color:var(--fg-3)">ID <code>${esc(x.id)}</code> · stable; never changes when moved or renamed</div>
  <label class="kn-l">Title</label><input id="knT" value="${esc(x.title)}" maxlength="300">
  <div class="kn-row"><div style="flex:1"><label class="kn-l">Type</label><select id="knTy">${Core.TYPES.map((k) => `<option value="${k}" ${x.type === k ? 'selected' : ''}>${TYPE_NAME[k]}</option>`).join('')}</select></div><div style="flex:1"><label class="kn-l">Status</label><select id="knSt">${Core.STATUSES.map((s) => `<option ${x.meta.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
+ <label class="kn-l">Domain <span style="color:var(--fg-3)">(colours the item in “Colour: domain”)</span></label><select id="knDom"><option value="">Auto — ${esc(Core.DOMAIN_BY[Core.domainOf(A.map, x)].name)}</option>${Core.DOMAINS.map((d) => `<option value="${d.id}" ${x.meta.domain === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
  <label class="kn-l">Colour <span style="color:var(--fg-3)">(shown when “Colour: my colours” is selected)</span></label><div class="kn-row" style="flex-wrap:wrap">${Core.PALETTE.map(([n, c]) => `<button class="b sm" data-col="${c}" title="${n}" style="width:28px;min-height:28px;padding:0;background:${c};${x.meta.color === c ? 'outline:2px solid var(--fg);' : ''}border-color:var(--line)"></button>`).join('')}<button class="b sm" data-col="" title="Automatic (use the type colour)">Auto</button></div>
  <label class="kn-l">Parent (its one place in the tree)</label><select id="knP"><option value="">— top level —</option>${opts.map((o) => `<option value="${esc(o.id)}" ${x.parent === o.id ? 'selected' : ''}>${esc(Core.pathOf(A.items, o.id).map((a) => a.title).join(' › '))}</option>`).join('')}</select>
  <label class="kn-l">Progress: <span id="knPv">${x.meta.progress}</span>%</label><input id="knPr" type="range" min="0" max="100" value="${x.meta.progress}">
@@ -271,6 +291,7 @@
  <div class="kn-row" style="margin-top:8px"><select id="knRt">${Core.flat(A.items).filter((o) => o.id !== x.id).map((o) => `<option value="${esc(o.id)}">${esc(o.title)}</option>`).join('')}</select><input id="knRl" list="knDl" placeholder="label e.g. see also"><datalist id="knDl">${labels.map((l) => `<option value="${esc(l)}">`).join('')}</datalist></div>
  <div class="kn-row"><label style="flex:1;font-size:12px;color:var(--fg-3)"><input type="checkbox" id="knRm"> also link back (mutual)</label><button class="b pri" id="knRa">Add relationship</button></div></div>
 ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div class="kn-sec"><h3>Suggested links</h3>${sg.map((g) => `<div class="kn-row"><div style="flex:1;min-width:0"><a data-go="${esc(g.id)}" style="cursor:pointer">${esc(get(g.id).title)}</a><div style="font-size:12px;color:var(--fg-3)">${esc(g.why)}</div></div><button class="b sm" data-sg="${esc(g.id)}">＋ see also</button></div>`).join('')}</div>` : ''; })()}
+<div class="kn-sec"><h3>Resources</h3><div style="font-size:12px;color:var(--fg-3)">Claude Code searches the web and YouTube for real resources and attaches them here (existing links are never removed).${x.meta.researched ? ' Last researched ' + ago(new Date(x.meta.researched).toISOString()) + '.' : ''}</div><div class="kn-row" style="margin-top:6px"><button class="b" id="knRes">🔎 Find resources with Claude</button></div></div>
 <div class="kn-sec"><h3>Children (${kids(x.id).length})</h3>${kids(x.id).map((k) => `<span class="kn-chip" data-go="${esc(k.id)}"><span class="kn-dot" style="background:${colr(k)}"></span>${esc(k.title)}</span>`).join('') || '<span style="color:var(--fg-3)">none</span>'}</div>`;
     const live = (sel, fn) => $(sel).addEventListener('input', (e) => { fn(e.target.value); });
     live('#knT', (v) => { edit(x.id, { title: v.slice(0, 300) || 'Untitled' }, { burst: true }); drawTree(); relabel(); });
@@ -281,6 +302,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
     $('#knTy').onchange = (e) => { edit(x.id, { type: e.target.value }); drawAll(); };
     $('#knSt').onchange = (e) => edit(x.id, { meta: { ...get(x.id).meta, status: e.target.value } });
     $('#knP').onchange = (e) => moveTo(x.id, e.target.value || null);
+    $('#knDom', p).onchange = (e) => { edit(x.id, { meta: { ...get(x.id).meta, domain: e.target.value } }); drawAll(); };
     $$('[data-col]', p).forEach((b) => b.onclick = () => { edit(x.id, { meta: { ...get(x.id).meta, color: b.dataset.col } }); if (b.dataset.col && A.colorBy !== 'custom') { A.colorBy = 'custom'; LS.set('knColorBy', 'custom'); $('#knCb').value = 'custom'; toast('Showing your own colours'); } drawAll(); });
     $('#knStar').onclick = () => { edit(x.id, { meta: { ...get(x.id).meta, pinned: !get(x.id).meta.pinned } }); drawAll(); };
     $('#knRev').onclick = () => { edit(x.id, { meta: { ...get(x.id).meta, reviewed: Date.now() } }); toast('Marked reviewed'); drawAll(); };
@@ -295,6 +317,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
     $('#knRa').onclick = () => { try { const pp = Core.addRelation(A.items, x.id, $('#knRt').value, $('#knRl').value, { mutual: $('#knRm').checked }); if (!pp.length) return toast('Already linked'); editMany(pp, 'link'); drawAll(); } catch (e) { toast(e.message); } };
     $$('[data-go]', p).forEach((e) => e.onclick = () => select(e.dataset.go, true));
     $('#knChild').onclick = () => addItem(x.id);
+    $('#knRes', p).onclick = async () => { try { const ok = await window.LG.GH.runWorkflow('atlas-research.yml', { scope: x.id }); toast(ok ? 'Claude is researching “' + x.title + '”. New resources appear here in a few minutes.' : 'Add a GitHub token in ⚡ App → Builder to start it from here (opened the Actions page instead).'); } catch (e) { toast('Could not start: ' + e.message); } };
     $$('[data-sg]', p).forEach((b) => b.onclick = () => { try { editMany(Core.addRelation(A.items, x.id, b.dataset.sg, 'see also'), 'link'); drawAll(); toast('Linked — rename the label below if you like'); } catch (e) { toast(e.message); } });
     $('#knDel').onclick = () => { const n = kids(x.id).length; if (!confirm(`Delete "${x.title}"?${n ? `\n${n} child item(s) will move up one level.` : ''}\nCross-links to it are removed. You can Undo.`)) return; remove(x.id); drawAll(); toast('Deleted — ↶ to undo'); };
     if (topic) { $('#knTo').onclick = () => window.LGBrain && window.LGBrain.open && window.LGBrain.open(x.topicRef); $('#knTu').onclick = () => { edit(x.id, { topicRef: null }); drawItem(true); }; }
@@ -331,7 +354,8 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   function relabel() { if (A.view === '2d') G.nEls.forEach(({ g, n }) => { const x = get(n.id); if (x) g.querySelector('text').textContent = x.title.slice(0, 26); }); }
   function relabelEdges() { if (A.view !== '2d') return; G.eEls.forEach(({ tx, e }) => { if (tx && e.t === 'x') { const a = get(e.a), r = a && a.rels.find((q) => q.to === e.b); if (r) tx.textContent = r.label; } }); }
   function legend() { const L = $('#knLeg'); const m = A.colorBy; let h = '';
-    if (m === 'type' || m === 'custom') h = Object.entries(TYPE_NAME).map(([k, v]) => `<span><i style="background:${COL[k]}"></i>${v}</span>`).join('') + (m === 'custom' ? '<span>(own colour wins)</span>' : '');
+    if (m === 'domain') { const present = new Map(); A.items.forEach((x) => { const d = Core.domainOf(A.map, x); present.set(d, (present.get(d) || 0) + 1); }); h = Core.DOMAINS.filter((d) => present.has(d.id)).map((d) => `<span><i style="background:${d.color}"></i>${esc(d.name)} · ${present.get(d.id)}</span>`).join(''); }
+    else if (m === 'type' || m === 'custom') h = Object.entries(TYPE_NAME).map(([k, v]) => `<span><i style="background:${COL[k]}"></i>${v}</span>`).join('') + (m === 'custom' ? '<span>(own colour wins)</span>' : '');
     else if (m === 'status') h = Object.entries(Core.STATUS_COLORS).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('');
     else if (m === 'progress') h = '<span style="display:flex;align-items:center;gap:6px">0% <i style="width:90px;height:8px;border-radius:4px;margin:0;background:linear-gradient(90deg,#E34B5E,#E6C84A,#4BD98E)"></i> 100%</span>';
     else { const seen = new Map(); A.items.forEach((x) => { if (x.meta.tags[0] && !seen.has(x.meta.tags[0])) seen.set(x.meta.tags[0], colr(x)); }); h = [...seen].slice(0, 8).map(([t, c]) => `<span><i style="background:${c}"></i>#${esc(t)}</span>`).join('') || '<span>(no tags yet — colour follows the first tag)</span>'; }
@@ -483,6 +507,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
    <div style="display:flex;gap:6px"><button class="b" id="knI" style="flex:1">⬆ Import a JSON backup…</button><input type="file" id="knIf" accept=".json,application/json" style="display:none"></div>
    <hr style="border:0;border-top:1px solid var(--line);width:100%"><b>Notion mirror</b><div style="font-size:12px;color:var(--fg-3)">One-way: Galaxy → Notion, into the “Galaxy Atlas (mirror)” section of your Book. It updates by itself every 15 minutes and shortly after you edit. Notion is never an editing source and nothing else in your Book is changed.</div>
    <div id="knNo" style="font-size:12.5px;color:var(--fg-2)">${nbText()}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="b pri" id="knNs">Mirror now</button><a href="https://github.com/${esc((window.LG && window.LG.GH && window.LG.GH.repo()) || 'ArpithPaliwal/Learning-Galaxy')}/actions/workflows/notion-mirror.yml" target="_blank" rel="noopener noreferrer"><button class="b">Runs on GitHub ↗</button></a></div>
+   <hr style="border:0;border-top:1px solid var(--line);width:100%"><b>Research</b><div style="font-size:12px;color:var(--fg-3)">Claude Code searches the web + YouTube for resources for items that have few (a batch of up to 12 per run; weekly on Mondays too).</div><button class="b" id="knRa">🔎 Research all (Claude Code)</button>
    <hr style="border:0;border-top:1px solid var(--line);width:100%"><button class="b" id="knBr">🧠 Start from my Brain (links, never edits, your topics)</button>
    <div style="display:flex;justify-content:flex-end"><button class="b" id="knMx">Close</button></div></div>`, () => {
     $('#knJ').onclick = () => download(`learning-galaxy-atlas-${stamp()}.json`, 'application/json', Core.toBackup(A.items.map((i) => ({ ...dataOf(i), id: i.id, updated: i.updated }))));
@@ -491,7 +516,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
     $('#knIf').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const { items, errors } = Core.parseBackup(await f.text()); if (errors.length && !items.length) return toast('Not a valid backup: ' + errors[0]);
       const plan = Core.mergeImport(A.items, items); const msg = `Import ${plan.create.length} new, update ${plan.update.length} (their older local versions are kept as "(previous)" copies), skip ${plan.skipped.length}${errors.length ? `, ${errors.length} unreadable` : ''}. Nothing is deleted.`;
       if (!confirm(msg)) return; plan.create.forEach((i) => { put(COLLECTION, i.id, dataOf(i)); }); plan.keep.forEach((i) => put(COLLECTION, i.id, dataOf(i))); plan.update.forEach((i) => put(COLLECTION, i.id, dataOf(i))); K.closeModal(); toast('Imported'); };
-    $('#knNs').onclick = () => mirrorNow($('#knNo')); $('#knBr').onclick = () => { K.closeModal(); startFromBrain(); }; $('#knMx').onclick = () => K.closeModal(); }); }
+    $('#knRa').onclick = async () => { try { const ok = await window.LG.GH.runWorkflow('atlas-research.yml', { scope: 'all' }); toast(ok ? 'Claude Code research started for the whole Atlas.' : 'Opened GitHub Actions: press Run workflow.'); } catch (e) { toast('Could not start: ' + e.message); } }; $('#knNs').onclick = () => mirrorNow($('#knNo')); $('#knBr').onclick = () => { K.closeModal(); startFromBrain(); }; $('#knMx').onclick = () => K.closeModal(); }); }
   /* ----- Notion mirror status + triggers (the mirror itself runs in GitHub Actions; the app only shows status and can ask for a run) ----- */
   const ago = (iso) => { const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
   const nstat = () => C('meta').get('notionSync');
@@ -525,6 +550,76 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
     if (!confirm(`Add ${nt} topic item(s) in ${na} area(s) to the Atlas?\n\nEach item only POINTS at its Brain topic (status shown read-only). Your topics, notes and progress are not changed, and Undo removes the new items.`)) return;
     const ids = []; plan.forEach((it) => { put(COLLECTION, it.id, dataOf(it)); A.items.push(it); A.map.set(it.id, it); ids.push(it.id); }); record({ kind: 'creates', ids, at: Date.now() }); drawAll(); toast(`Added ${plan.length} items from your Brain`); }
 
+  /* ----- full-screen map: dotted canvas, a small card per item, every connection drawn ----- */
+  const FW = 168, FH = 64; let FS = null;
+  function openFull() {
+    if (FS) return; if (!A.items.length) return toast('Nothing to show yet — add an item first.');
+    const ov = document.createElement('div'); ov.className = 'kn-full'; ov.id = 'knFull';
+    ov.innerHTML = `<div class="kn-fbar"><b>⌬ Atlas</b><input id="knFq" type="search" placeholder="Find a card…" autocomplete="off"><select id="knFcb" title="Colour coding">${$('#knCb').innerHTML}</select><button class="b sm" id="knFlb">Labels: on</button><button class="b sm" id="knFfit">Fit</button><button class="b sm" id="knFrl" title="Forget my card positions and re-arrange">Re-arrange</button><span id="knFinfo" style="color:var(--fg-3);font-size:12px"></span><button class="b sm" id="knFx2">✕ Exit</button></div>
+      <div class="kn-fview" id="knFv"><div class="kn-fworld" id="knFw"><svg id="knFsvg" width="1" height="1"></svg><div id="knFcards"></div></div></div><div class="kn-leg2" id="knFl"></div>
+      <div class="kn-fpanel" id="knFp" hidden></div>`;
+    document.body.append(ov); FS = { ov, v: { x: 0, y: 0, k: 1 }, pos: {}, sel: A.sel, lbl: true, q: '', saved: LS.get('knFullPos', {}) };
+    $('#knFcb', ov).value = A.colorBy; layoutFull(false); drawFull(); fitFull();
+    try { ov.requestFullscreen && ov.requestFullscreen().catch(() => {}); } catch (e) { /* the overlay itself already fills the window */ }
+    const close = () => { if (!FS) return; document.removeEventListener('keydown', onKey, true); document.removeEventListener('fullscreenchange', onFs); try { document.fullscreenElement && document.exitFullscreen(); } catch (e) { /* ignore */ } ov.remove(); FS = null; drawAll(); };
+    const onKey = (e) => { if (e.key === 'Escape' && !/INPUT/.test((document.activeElement || {}).tagName || '')) { e.stopPropagation(); close(); } };
+    const onFs = () => { if (!document.fullscreenElement && FS) close(); };
+    document.addEventListener('keydown', onKey, true); document.addEventListener('fullscreenchange', onFs); FS.close = close;
+    $('#knFx2', ov).onclick = close; $('#knFfit', ov).onclick = fitFull; $('#knFlb', ov).onclick = (e) => { FS.lbl = !FS.lbl; e.target.textContent = 'Labels: ' + (FS.lbl ? 'on' : 'off'); drawFull(); };
+    $('#knFrl', ov).onclick = () => { FS.saved = {}; LS.set('knFullPos', {}); layoutFull(true); drawFull(); fitFull(); };
+    $('#knFcb', ov).onchange = (e) => { A.colorBy = e.target.value; LS.set('knColorBy', A.colorBy); $('#knCb').value = A.colorBy; drawFull(); };
+    $('#knFq', ov).oninput = (e) => { FS.q = e.target.value.trim().toLowerCase(); paintFull(); };
+    $('#knFq', ov).onkeydown = (e) => { if (e.key === 'Enter' && FS.q) { const m = A.items.find((x) => (x.title + ' ' + x.notes).toLowerCase().includes(FS.q)); if (m) { FS.sel = m.id; centerOn(m.id); paintFull(); showFp(); } } else if (e.key === 'Escape') { e.target.value = ''; FS.q = ''; e.target.blur(); paintFull(); } };
+    panZoomFull();
+  }
+  function layoutFull(force) { const L = Core.layoutCards(A.items, { w: FW, h: FH }); FS.pos = {}; A.items.forEach((x) => { FS.pos[x.id] = (!force && FS.saved[x.id]) || L[x.id]; }); }
+  function drawFull() {
+    const ov = FS.ov, cards = $('#knFcards', ov), svg = $('#knFsvg', ov); const sel = FS.sel && get(FS.sel) ? FS.sel : null;
+    cards.innerHTML = A.items.map((x) => { const p = FS.pos[x.id] || { x: 0, y: 0 }; const d = Core.DOMAIN_BY[Core.domainOf(A.map, x)];
+      return `<div class="kn-fc" data-id="${esc(x.id)}" style="left:${p.x - FW / 2}px;top:${p.y - FH / 2}px;--c:${colr(x)}"><div class="kn-fct">${esc(x.title)}</div><div class="kn-fcm"><span>${TYPE_NAME[x.type]} · ${esc(d.name)}</span>${x.links.length ? `<span title="${x.links.length} resources">🔗${x.links.length}</span>` : ''}</div><div class="kn-fcp"><i style="width:${x.meta.progress}%"></i></div></div>`; }).join('');
+    let e = '<defs><marker id="knFa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c58cff"/></marker></defs>';
+    FS.edges = [];
+    for (const x of A.items) { if (x.parent && FS.pos[x.parent]) FS.edges.push({ a: x.parent, b: x.id, t: 'h' }); for (const r of x.rels) if (FS.pos[r.to]) FS.edges.push({ a: x.id, b: r.to, t: 'x', l: r.label }); }
+    svg.innerHTML = e + FS.edges.map((ed, i) => `<g data-e="${i}"><path class="${ed.t === 'h' ? 'kn-eh' : 'kn-ex'}" ${ed.t === 'x' ? 'marker-end="url(#knFa)"' : ''}/>${ed.t === 'x' ? `<text class="kn-el">${esc(ed.l)}</text>` : ''}</g>`).join('');
+    cards.querySelectorAll('.kn-fc').forEach((c) => c.addEventListener('pointerdown', (ev) => cardDown(ev, c)));
+    cards.querySelectorAll('.kn-fc').forEach((c) => c.ondblclick = () => { const id = c.dataset.id; FS.close(); select(id, true); });
+    const pres = new Set(A.items.map((x) => Core.domainOf(A.map, x)));
+    $('#knFl', ov).innerHTML = A.colorBy === 'domain' ? Core.DOMAINS.filter((d) => pres.has(d.id)).map((d) => `<span><i style="background:${d.color}"></i>${esc(d.name)}</span>`).join('') : A.colorBy === 'type' || A.colorBy === 'custom' ? Object.entries(TYPE_NAME).map(([k, v]) => `<span><i style="background:${COL[k]}"></i>${v}</span>`).join('') : A.colorBy === 'status' ? Object.entries(Core.STATUS_COLORS).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('') : A.colorBy === 'progress' ? '<span>0% <i style="width:90px;height:8px;border-radius:4px;background:linear-gradient(90deg,#E34B5E,#E6C84A,#4BD98E)"></i> 100%</span>' : '<span>colour follows each item’s first tag</span>';
+    $('#knFinfo', ov).textContent = `${A.items.length} cards · ${A.items.reduce((n, x) => n + x.rels.length, 0)} links · drag cards · scroll to zoom · double-click opens`;
+    paintFull(); showFp();
+  }
+  function edgePath(a, b) { const A1 = FS.pos[a], B1 = FS.pos[b]; const dx = B1.x - A1.x, dy = B1.y - A1.y; const sx = Math.abs(dx) / (FW / 2 + 1e-6), sy = Math.abs(dy) / (FH / 2 + 1e-6); const f = (m) => 1 / Math.max(m, 1e-6);
+    const k1 = Math.min(f(sx), f(sy)) * 1.0, ex = A1.x + dx * k1, ey = A1.y + dy * k1, ex2 = B1.x - dx * k1, ey2 = B1.y - dy * k1; const mx = (ex + ex2) / 2, my = (ey + ey2) / 2, nx = -dy * 0.12, ny = dx * 0.12; return { d: `M${ex},${ey} Q${mx + nx},${my + ny} ${ex2},${ey2}`, mx: mx + nx / 2, my: my + ny / 2 }; }
+  function paintFull() {
+    const ov = FS.ov, v = FS.v; $('#knFw', ov).style.transform = `translate(${v.x}px,${v.y}px) scale(${v.k})`; const view = $('#knFv', ov); view.style.backgroundSize = `${28 * v.k}px ${28 * v.k}px`; view.style.backgroundPosition = `${v.x + 12 * v.k}px ${v.y}px`;
+    const sel = FS.sel && get(FS.sel) ? FS.sel : null; const near = new Set(); if (sel) { near.add(sel); const x = get(sel); if (x.parent) near.add(x.parent); A.items.forEach((o) => { if (o.parent === sel) near.add(o.id); }); x.rels.forEach((r) => near.add(r.to)); Core.incoming(A.items, sel).forEach((r) => near.add(r.from)); }
+    const q = FS.q; const hit = (x) => !q || (x.title + ' ' + x.notes + ' ' + x.meta.tags.join(' ')).toLowerCase().includes(q);
+    ov.querySelectorAll('.kn-fc').forEach((c) => { const x = get(c.dataset.id); const dim = (sel && !near.has(x.id)) || !hit(x); c.classList.toggle('dim', !!dim); c.classList.toggle('sel', x.id === sel); c.classList.toggle('hit', !!q && hit(x)); });
+    ov.querySelectorAll('[data-e]').forEach((g) => { const ed = FS.edges[+g.dataset.e]; const pth = edgePath(ed.a, ed.b); const path = g.querySelector('path'); path.setAttribute('d', pth.d);
+      const on = sel && (ed.a === sel || ed.b === sel); const dim = sel && !on; g.style.opacity = dim ? 0.12 : 1; path.style.stroke = ed.t === 'h' ? colr(get(ed.a)) : ''; path.style.strokeWidth = on ? 2.6 : ed.t === 'h' ? 1.6 : 1.3; path.style.strokeOpacity = ed.t === 'h' && !on ? 0.5 : 1;
+      const tx = g.querySelector('text'); if (tx) { tx.setAttribute('x', pth.mx); tx.setAttribute('y', pth.my - 3); tx.style.display = FS.lbl && (on || v.k > 0.55) ? '' : 'none'; } });
+  }
+  function fitFull() { const view = $('#knFv', FS.ov), W = view.clientWidth, H = view.clientHeight; const P = Object.values(FS.pos); if (!P.length) return; const x0 = Math.min(...P.map((p) => p.x)) - FW, x1 = Math.max(...P.map((p) => p.x)) + FW, y0 = Math.min(...P.map((p) => p.y)) - FH * 1.5, y1 = Math.max(...P.map((p) => p.y)) + FH * 1.5; const k = Math.max(0.15, Math.min(W / (x1 - x0), H / (y1 - y0), 1.3)); FS.v = { k, x: W / 2 - k * (x0 + x1) / 2, y: H / 2 - k * (y0 + y1) / 2 }; paintFull(); }
+  function centerOn(id) { const view = $('#knFv', FS.ov), p = FS.pos[id]; if (!p) return; const k = Math.max(FS.v.k, 0.9); FS.v = { k, x: view.clientWidth / 2 - k * p.x, y: view.clientHeight / 2 - k * p.y }; paintFull(); }
+  function showFp() { const fp = $('#knFp', FS.ov), x = FS.sel && get(FS.sel); if (!x) { fp.hidden = true; FS.ov.classList.remove('hasfp'); return; } const d = Core.DOMAIN_BY[Core.domainOf(A.map, x)]; const inc = Core.incoming(A.items, x.id);
+    FS.ov.classList.add('hasfp'); fp.hidden = false; fp.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><span class="kn-dot" style="background:${colr(x)}"></span><b style="flex:1;min-width:0">${esc(x.title)}</b><button class="b sm" id="knFpx">✕</button></div><div style="font-size:12px;color:var(--fg-3)">${TYPE_NAME[x.type]} · ${esc(d.name)} · ${x.meta.status} · ${x.meta.progress}%</div>${x.notes ? `<div style="margin:6px 0;max-height:88px;overflow:auto;white-space:pre-wrap;font-size:13px;color:var(--fg-2)">${esc(x.notes.slice(0, 400))}</div>` : ''}
+      <div style="font-size:12px">${x.rels.map((r) => `<span class="kn-chip" data-j="${esc(r.to)}"><i>${esc(r.label)}</i> → ${esc((get(r.to) || {}).title || '?')}</span>`).join('')}${inc.map((r) => `<span class="kn-chip" data-j="${esc(r.from)}">${esc((get(r.from) || {}).title || '?')} <i>${esc(r.label)}</i> →</span>`).join('')}</div>
+      ${x.links.length ? `<div style="font-size:12px;margin-top:4px">${x.links.slice(0, 4).map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label || l.url).slice(0, 40)}</a>`).join(' · ')}</div>` : ''}
+      <div class="kn-row" style="margin-top:8px"><button class="b pri sm" id="knFpo">Open editor</button><button class="b sm" id="knFpc">＋ Child</button></div>`;
+    $('#knFpx', fp).onclick = () => { FS.sel = null; paintFull(); showFp(); }; $('#knFpo', fp).onclick = () => { const id = x.id; FS.close(); select(id, true); }; $('#knFpc', fp).onclick = () => { const it = create({ title: 'New item', type: 'topic', parent: x.id, order: kids(x.id).length }); A.sel = it.id; FS.sel = it.id; layoutFull(false); const pp = FS.pos[x.id]; FS.pos[it.id] = { x: pp.x + 30, y: pp.y + FH + 40 }; drawFull(); centerOn(it.id); toast('Added — open the editor to name it'); };
+    fp.querySelectorAll('[data-j]').forEach((c) => c.onclick = () => { FS.sel = c.dataset.j; centerOn(c.dataset.j); showFp(); }); }
+  function cardDown(ev, c) { if (ev.button) return; ev.stopPropagation(); const id = c.dataset.id, st = { x: ev.clientX, y: ev.clientY }, p0 = { ...FS.pos[id] }; let moved = false; c.setPointerCapture(ev.pointerId);
+    const mv = (e) => { const dx = (e.clientX - st.x) / FS.v.k, dy = (e.clientY - st.y) / FS.v.k; if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 4) moved = true; if (moved) { FS.pos[id] = { x: Math.round(p0.x + dx), y: Math.round(p0.y + dy) }; c.style.left = FS.pos[id].x - FW / 2 + 'px'; c.style.top = FS.pos[id].y - FH / 2 + 'px'; paintFull(); } };
+    const up = () => { c.removeEventListener('pointermove', mv); c.removeEventListener('pointerup', up); c.removeEventListener('pointercancel', up); if (moved) { FS.saved[id] = FS.pos[id]; LS.set('knFullPos', FS.saved); } else { FS.sel = FS.sel === id ? null : id; A.sel = id; paintFull(); showFp(); } };
+    c.addEventListener('pointermove', mv); c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); }
+  function panZoomFull() { const view = $('#knFv', FS.ov); const ptrs = new Map(); const rect = () => view.getBoundingClientRect(); const pt = (e) => { const r = rect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const zoomAt = (x, y, f) => { const v = FS.v, k = Math.max(0.12, Math.min(3, v.k * f)); f = k / v.k; v.x = x - (x - v.x) * f; v.y = y - (y - v.y) * f; v.k = k; };
+    view.addEventListener('pointerdown', (e) => { if (e.target.closest('.kn-fc')) return; ptrs.set(e.pointerId, pt(e)); view.setPointerCapture(e.pointerId); });
+    view.addEventListener('pointermove', (e) => { if (!ptrs.has(e.pointerId)) return; const prev = ptrs.get(e.pointerId), cur = pt(e); if (ptrs.size === 1) { FS.v.x += cur.x - prev.x; FS.v.y += cur.y - prev.y; } else if (ptrs.size === 2) { const o = [...ptrs.entries()].find(([id]) => id !== e.pointerId)[1]; zoomAt((cur.x + o.x) / 2, (cur.y + o.y) / 2, Math.hypot(cur.x - o.x, cur.y - o.y) / (Math.hypot(prev.x - o.x, prev.y - o.y) || 1)); } ptrs.set(e.pointerId, cur); paintFull(); });
+    const end = (e) => { if (ptrs.size === 1 && ptrs.has(e.pointerId) && !FS.moved) { /* tap on empty canvas keeps selection */ } ptrs.delete(e.pointerId); };
+    view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
+    view.addEventListener('wheel', (e) => { e.preventDefault(); const p = pt(e); zoomAt(p.x, p.y, e.deltaY < 0 ? 1.12 : 0.89); paintFull(); }, { passive: false }); }
+
   function captureModal() { K.openModal(`<h3>⚡ Quick capture → Inbox</h3><div class="kn" style="gap:8px"><textarea id="knCt" placeholder="Paste a link (YouTube, Instagram, article…) or jot a thought. Ctrl+Enter saves."></textarea><div style="display:flex;gap:6px;justify-content:flex-end"><button class="b" id="knCx">Cancel</button><button class="b pri" id="knCg">Save to Inbox</button></div><small style="color:var(--fg-3)">Lands under “Inbox” so you can triage it into the tree later.</small></div>`, () => {
     $('#knCx').onclick = () => K.closeModal(); const go = () => { capture($('#knCt').value); K.closeModal(); }; $('#knCg').onclick = go; $('#knCt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) go(); }); }); }
 
@@ -537,7 +632,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   function syncUi() { $('#knSpd').value = ui.speed; $('#knSpdV').textContent = Number(ui.speed).toFixed(1) + '×'; $('#knFx').textContent = '✨ FX: ' + (ui.fx ? 'on' : 'off'); $('#knAuto').textContent = 'Auto-rotate: ' + (ui.auto ? 'on' : 'off'); }
   function wire() {
     $('#knQ').addEventListener('input', onQuery); $('#knQ').addEventListener('focus', () => { if ($('#knQ').value.trim()) $('#knSo').classList.add('show'); });
-    $('#knRv').onclick = reviewModal; $('#knIn').onclick = insightsModal; $('#knNb').onclick = menu;
+    $('#knFs').onclick = openFull; $('#knRv').onclick = reviewModal; $('#knIn').onclick = insightsModal; $('#knNb').onclick = menu;
     $('#knSx').onclick = closeSearch; $('#knNew').onclick = () => addItem(null); $('#knCap').onclick = captureModal; $('#knMenu').onclick = menu; $('#knUndo').onclick = undo;
     $$('#knSeg button').forEach((b) => b.onclick = () => setView(b.dataset.v)); $$('#knSub button').forEach((b) => b.onclick = () => pane(b.dataset.p));
     $('#knFocus').onclick = (e) => { A.focus = !A.focus; e.target.textContent = 'Focus: ' + (A.focus ? 'selected + neighbours' : 'all'); G.moved = false; drawView(); };

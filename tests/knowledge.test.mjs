@@ -285,3 +285,29 @@ test('colour coding: every mode yields #RRGGBB; custom colours are validated and
   assert.equal(K.colorFor(it, 'tag'), K.colorFor({ ...it, type: 'note' }, 'tag'), 'tag colour depends on the tag only');
   assert.equal(K.colorFor({ ...it, meta: { ...it.meta, tags: [] } }, 'tag'), K.TYPE_COLORS.note);
 });
+
+test('domains: AI parts, system design, DSA… are inferred from words, inherited from ancestors, overridable, and drive the colour', () => {
+  const root = mk('Interview prep', { type: 'area' }); const a = mk('Two pointers technique', { parent: root.id }); const b = mk('Design a URL shortener: sharding and caching', { parent: root.id });
+  const c = mk('Self-attention', { parent: root.id }); const d = mk('RAG pipelines', { parent: root.id }); const e = mk('Neural networks'); const f = mk('Linear algebra'); const g = mk('Misc thoughts', { parent: a.id });
+  const items = [root, a, b, c, d, e, f, g]; const dom = (x) => K.domainOf(items, x);
+  assert.deepEqual([a, b, c, d, e, f].map(dom), ['dsa', 'sysdesign', 'llm', 'agents', 'dl', 'math']);
+  assert.equal(dom(g), 'dsa', 'no words of its own → inherits from its parent');
+  assert.equal(dom(mk('Zebra')), 'other');
+  const forced = { ...c, meta: { ...c.meta, domain: 'career' } }; assert.equal(K.domainOf([root, forced], forced), 'career');
+  assert.equal(K.normalize({ ...c, meta: { ...c.meta, domain: 'nope' } }, c.id).meta.domain, '', 'unknown domains are dropped');
+  assert.equal(K.colorFor(b, 'domain', items), K.DOMAIN_BY.sysdesign.color); assert.notEqual(K.colorFor(a, 'domain', items), K.colorFor(b, 'domain', items));
+  assert.ok(K.DOMAINS.every((x) => /^#[0-9A-F]{6}$/.test(x.color)) && new Set(K.DOMAINS.map((x) => x.color)).size === K.DOMAINS.length, 'every domain has its own colour');
+});
+
+test('full-screen layout: deterministic, finite, every card placed, and linked cards end up nearer than strangers', () => {
+  const a = mk('A', { type: 'area' }); const b = mk('B', { parent: a.id }); const c = mk('C', { parent: a.id }); const d = mk('D', { parent: b.id }); const z = mk('Z');
+  const items = [a, b, c, d, z]; const L1 = K.layoutCards(items), L2 = K.layoutCards(items);
+  assert.deepEqual(L1, L2); assert.equal(Object.keys(L1).length, 5); assert.ok(Object.values(L1).every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
+  const dist = (p, q) => Math.hypot(L1[p.id].x - L1[q.id].x, L1[p.id].y - L1[q.id].y);
+  assert.ok(dist(a, b) < dist(a, z) + 200 && dist(b, d) < 400, 'parent-child cards sit close');
+  const noOverlap = (L) => { const ids = Object.keys(L); for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) assert.ok(Math.abs(L[ids[i]].x - L[ids[j]].x) >= 168 || Math.abs(L[ids[i]].y - L[ids[j]].y) >= 64, 'cards ' + ids[i] + ' and ' + ids[j] + ' overlap'); };
+  noOverlap(L1);
+  const web = Array.from({ length: 40 }, (_, i) => mk('card ' + i, { parent: i > 3 ? undefined : null })); web.forEach((x, i) => { if (i > 3) x.parent = web[i % 4].id; if (i > 10) x.rels = [{ to: web[i - 7].id, label: 'x' }]; }); noOverlap(K.layoutCards(web));
+  const many = Array.from({ length: 300 }, (_, i) => mk('n' + i, { parent: i ? undefined : null })); const t0 = Date.now(); K.layoutCards(many); assert.ok(Date.now() - t0 < 3000, 'a 300-card layout is fast enough');
+  assert.deepEqual(K.layoutCards([]), {});
+});

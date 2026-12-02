@@ -20,7 +20,36 @@
   const TYPE_COLORS = { area: '#FFB547', topic: '#5EC8FF', concept: '#B48CFF', resource: '#3DDC97', project: '#FF7A90', note: '#9AA3C7' };
   const STATUS_COLORS = { idea: '#B48CFF', active: '#5EC8FF', paused: '#FFB547', done: '#3DDC97' };
   const PALETTE = [['Red', '#FF5C73'], ['Amber', '#FFB547'], ['Yellow', '#F5E050'], ['Green', '#3DDC97'], ['Blue', '#5EC8FF'], ['Indigo', '#6C8CFF'], ['Purple', '#B48CFF'], ['Pink', '#FF7AC8'], ['Grey', '#9AA3C7'], ['White', '#F2F5FF']];
-  const COLOR_MODES = ['type', 'status', 'progress', 'tag', 'custom'];
+  const COLOR_MODES = ['domain', 'type', 'status', 'progress', 'tag', 'custom'];
+  /** Knowledge domains (AI and its parts, system design, DSA, …). Items get one automatically from their words, or from the nearest
+   *  ancestor that has one; `meta.domain` overrides. Order matters: the first matching rule wins. */
+  const DOMAINS = [
+    { id: 'dsa', name: 'DSA', color: '#2EC4B6', re: /\b(dsa|data structures?|algorithms?|leetcode|binary (search|tree)|linked lists?|graph (traversal|algorithms?)|dynamic programming|sorting|big[- ]?o|heaps?|tries|trie|hash ?maps?|two pointers|sliding window|backtracking|recursion|stacks?|queues?)\b/i },
+    { id: 'sysdesign', name: 'System design', color: '#FF5C73', re: /(system design|scalab|load balanc|caching|\bcdn\b|shard|consistent hashing|message queues?|kafka|microservices?|rate limit|cap theorem|distributed|high availability|api gateway|\bhld\b|\blld\b|design patterns?|event[- ]driven|replication)/i },
+    { id: 'agents', name: 'Agents · RAG · prompting', color: '#FF9F5A', re: /(\bagents?\b|agentic|\brag\b|retrieval|tool use|function calling|prompt|\bmcp\b|langchain|langgraph|vector (db|database|search|store)|autonomous|guardrails?)/i },
+    { id: 'llm', name: 'LLMs & transformers', color: '#FF7AC8', re: /(\bllms?\b|transformers?|attention|\bgpt|\bbert\b|tokeni[sz]|fine[- ]?tun|\blora\b|quantiz|embeddings?|language models?|\brlhf\b|foundation models?|context window)/i },
+    { id: 'vision', name: 'Vision & multimodal', color: '#F5E050', re: /(computer vision|\bvision\b|\bimages?\b|\bcnn\b|convolution|diffusion|multimodal|\byolo\b|segmentation|object detection|\bocr\b|\bvideo\b|\bspeech\b|\bwhisper\b)/i },
+    { id: 'dl', name: 'Deep learning', color: '#B48CFF', re: /(deep learning|neural|backprop|perceptron|\brnns?\b|recurrent|\blstm\b|gradient|pytorch|tensorflow|activation functions?|optimi[sz]er|\bgan\b|autoencoder)/i },
+    { id: 'ml', name: 'Machine learning', color: '#5EC8FF', re: /(machine learning|regression|classification|clustering|random forest|\bsvm\b|xgboost|scikit|supervised|reinforcement|feature engineering|overfitting|cross[- ]validation|decision trees?)/i },
+    { id: 'mlops', name: 'MLOps & evals', color: '#3DDC97', re: /(mlops|model serving|inference|\bvllm\b|ml pipelines?|feature store|\bevals?\b|evaluation|benchmark|observability)/i },
+    { id: 'math', name: 'Math & stats', color: '#E879F9', re: /(linear algebra|calculus|probabilit|statistic|matri(x|ces)|\bvectors?\b|bayes|\bmath\b|information theory|optimization)/i },
+    { id: 'backend', name: 'Backend & data', color: '#A3E635', re: /(backend|databases?|\bsql\b|postgres|mysql|redis|mongodb|\bapis?\b|graphql|node\.?js|django|fastapi|\borm\b|\bauth(entication|orization)?\b)/i },
+    { id: 'web', name: 'Web & frontend', color: '#38BDF8', re: /(frontend|\breact\b|\bcss\b|\bhtml\b|javascript|typescript|next\.?js|\bbrowsers?\b|\bdom\b|web ?apps?)/i },
+    { id: 'devops', name: 'DevOps & cloud', color: '#94A3B8', re: /(devops|docker|kubernetes|\bk8s\b|ci\/?cd|terraform|\baws\b|\bgcp\b|azure|linux|\bcloud\b|github actions|netlify)/i },
+    { id: 'ai', name: 'AI (general)', color: '#6C8CFF', re: /(\bai\b|artificial intelligence|\bagi\b|alignment|ai safety|curriculum|foundations?)/i },
+    { id: 'career', name: 'Career & interviews', color: '#FBBF24', re: /(interviews?|resume|career|\bjobs?\b|portfolio|salary|networking)/i },
+    { id: 'other', name: 'Other', color: '#9AA3C7', re: null },
+  ];
+  const DOMAIN_BY = Object.fromEntries(DOMAINS.map((d) => [d.id, d]));
+  const matchDomain = (text) => { for (const d of DOMAINS) if (d.re && d.re.test(text)) return d.id; return ''; };
+  /** Domain of an item: its explicit one → its own title/tags → nearest ancestor (explicit or by title) → its notes → 'other'. */
+  function domainOf(items, item) {
+    const m = items instanceof Map ? items : new Map(items.map((i) => [i.id, i]));
+    const own = (x) => x.meta.domain || matchDomain(x.title + ' ' + x.meta.tags.join(' '));
+    let d = own(item); if (d) return d;
+    for (let p = m.get(item.parent), n = 0; p && n < 30; p = m.get(p.parent), n++) { d = own(p); if (d) return d; }
+    return matchDomain(item.notes.slice(0, 600)) || 'other';
+  }
 
   const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'item';
   const rid = (rnd = Math.random) => rnd().toString(36).slice(2, 7).padEnd(5, '0');
@@ -44,7 +73,7 @@
       parent: r.parent && r.parent !== (id || r.id) ? String(r.parent) : null,
       order: Number.isFinite(+r.order) ? +r.order : 0,
       notes: str(r.notes),
-      links: (Array.isArray(r.links) ? r.links : []).filter((l) => l && isUrl(l.url)).map((l) => ({ label: str(l.label, 200), url: String(l.url).trim() })),
+      links: (Array.isArray(r.links) ? r.links : []).filter((l) => l && isUrl(l.url)).map((l) => Object.assign({ label: str(l.label, 200), url: String(l.url).trim() }, l.src === 'claude' ? { src: 'claude' } : {}, l.why ? { why: str(l.why, 240) } : {})),
       rels: (Array.isArray(r.rels) ? r.rels : []).filter((x) => x && x.to && str(x.label).trim()).map((x) => ({ to: String(x.to), label: str(x.label, MAX_LABEL).trim() })),
       meta: {
         status: STATUSES.includes(meta.status) ? meta.status : 'idea',
@@ -54,6 +83,8 @@
         reviewed: Number.isFinite(+meta.reviewed) && meta.reviewed ? +meta.reviewed : 0,
         inbox: !!meta.inbox,
         color: HEX.test(String(meta.color || '')) ? String(meta.color).toUpperCase() : '',
+        domain: DOMAINS.some((d) => d.id === meta.domain) ? meta.domain : '',
+        researched: Number.isFinite(+meta.researched) && meta.researched ? +meta.researched : 0,
       },
       created: Number.isFinite(+r.created) && r.created ? +r.created : 0,
       updated: r.updated,
@@ -262,8 +293,9 @@
   function hsl2hex(h, s, l) { s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); return '#' + [f(0), f(8), f(4)].map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase(); }
   const hashStr = (t) => { let h = 0; for (const c of String(t)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   /** One colour per item for the chosen coding: type | status | progress (red→green) | tag (first tag) | custom (own colour, type as fallback). Always #RRGGBB. */
-  function colorFor(it, mode = 'type') {
+  function colorFor(it, mode = 'type', items) {
     const type = TYPE_COLORS[it.type] || TYPE_COLORS.note;
+    if (mode === 'domain') return (DOMAIN_BY[domainOf(items || [it], it)] || DOMAIN_BY.other).color;
     if (mode === 'status') return STATUS_COLORS[it.meta.status] || TYPE_COLORS.note;
     if (mode === 'progress') return hsl2hex(Math.round((Math.max(0, Math.min(100, it.meta.progress)) / 100) * 130), 80, 58);
     if (mode === 'tag') return it.meta.tags.length ? PALETTE[hashStr(it.meta.tags[0].toLowerCase()) % (PALETTE.length - 1)][1] : TYPE_COLORS.note;
@@ -271,6 +303,29 @@
     return type;
   }
   const colorName = (hex) => { const p = PALETTE.find(([, h]) => h.toLowerCase() === String(hex || '').toLowerCase()); return p ? p[0] : String(hex || ''); };
+
+  /* ---------- full-screen card layout (deterministic force layout; pure) ---------- */
+  /** Positions {id:{x,y}} for cards of size w×h. Hierarchy edges pull strongly, cross-links gently, cards repel (so they do not overlap). */
+  function layoutCards(items, opts = {}) {
+    const w = opts.w || 168, h = opts.h || 64, n = items.length; if (!n) return {};
+    const m = new Map(items.map((i, k) => [i.id, k])); let seed = 1234567; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const depth = (it) => { let d = 0; for (let p = items[m.get(it.parent)], k = 0; p && k < 40; p = items[m.get(p.parent)], k++) d++; return d; };
+    const R = Math.sqrt(n) * 110; const P = items.map((it, k) => { const a = (k / n) * Math.PI * 2 + rnd() * 0.3, r = R * (0.25 + 0.2 * depth(it) + rnd() * 0.3); return { x: Math.cos(a) * r, y: Math.sin(a) * r, vx: 0, vy: 0 }; });
+    const E = []; items.forEach((it, a) => { if (it.parent && m.has(it.parent)) E.push([a, m.get(it.parent), 1]); it.rels.forEach((r) => { if (m.has(r.to) && r.to !== it.id) E.push([a, m.get(r.to), 0.25]); }); });
+    const iters = opts.iterations || Math.max(120, Math.min(320, Math.round(60000 / n)));
+    for (let t = 0; t < iters; t++) { const cool = 1 - t / iters;
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { let dx = P[j].x - P[i].x, dy = P[j].y - P[i].y; const ax = Math.abs(dx) / (w + 28), ay = Math.abs(dy) / (h + 28); const d2 = dx * dx + dy * dy + 0.01, d = Math.sqrt(d2);
+        let f = 9000 / d2; if (ax < 1 && ay < 1) f += 2.2 * (1 - Math.min(ax, ay)); f *= cool * 0.9 + 0.1; dx /= d; dy /= d; P[i].vx -= dx * f; P[i].vy -= dy * f; P[j].vx += dx * f; P[j].vy += dy * f; }
+      for (const [a, b, k] of E) { const dx = P[b].x - P[a].x, dy = P[b].y - P[a].y, d = Math.sqrt(dx * dx + dy * dy) + 0.01, L = k === 1 ? w * 1.35 : w * 2.2, f = (d - L) * 0.035 * k * (cool * 0.8 + 0.2); P[a].vx += dx / d * f; P[a].vy += dy / d * f; P[b].vx -= dx / d * f; P[b].vy -= dy / d * f; }
+      for (const p of P) { p.vx -= p.x * 0.0015; p.vy -= p.y * 0.0015; p.x += Math.max(-40, Math.min(40, p.vx)); p.y += Math.max(-40, Math.min(40, p.vy)); p.vx *= 0.55; p.vy *= 0.55; } }
+    // final pass: no two cards may overlap (push apart along the axis of least penetration, a few rounds)
+    const gx = w + 18, gy = h + 14;
+    for (let r = 0; r < 80; r++) { let moved = false;
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const dx = P[j].x - P[i].x, dy = P[j].y - P[i].y, ox = gx - Math.abs(dx), oy = gy - Math.abs(dy);
+        if (ox > 0 && oy > 0) { moved = true; if (oy < ox) { const m2 = (oy / 2 + 0.5) * (dy >= 0 ? 1 : -1); P[i].y -= m2; P[j].y += m2; } else { const m2 = (ox / 2 + 0.5) * (dx >= 0 ? 1 : -1); P[i].x -= m2; P[j].x += m2; } } }
+      if (!moved) break; }
+    return Object.fromEntries(items.map((it, k) => [it.id, { x: Math.round(P[k].x), y: Math.round(P[k].y) }]));
+  }
 
   /* ---------- review ---------- */
   const isDue = (it, now = Date.now()) => it.meta.status !== 'done' && !it.meta.inbox && now - (it.meta.reviewed || 0) > REVIEW_DAYS * 864e5;
@@ -343,5 +398,5 @@
     return L.join('\n');
   }
 
-  return { HEX, TYPE_COLORS, STATUS_COLORS, PALETTE, COLOR_MODES, colorFor, colorName, suggestLinks, insights, fromTopics, TYPES, STATUSES, ID_RE, COLLECTION, REVIEW_DAYS, CSV_COLS, newId, makeItem, normalize, byId, childrenOf, pathOf, descendantIds, canMove, moveItem, deletionPatches, addRelation, removeRelation, incoming, relationCount, tokens, search, related, urlsIn, linkKind, isUrl, isDue, health, toBackup, parseBackup, mergeImport, toCSV, toMarkdown, flat, slug };
+  return { DOMAINS, DOMAIN_BY, domainOf, layoutCards, HEX, TYPE_COLORS, STATUS_COLORS, PALETTE, COLOR_MODES, colorFor, colorName, suggestLinks, insights, fromTopics, TYPES, STATUSES, ID_RE, COLLECTION, REVIEW_DAYS, CSV_COLS, newId, makeItem, normalize, byId, childrenOf, pathOf, descendantIds, canMove, moveItem, deletionPatches, addRelation, removeRelation, incoming, relationCount, tokens, search, related, urlsIn, linkKind, isUrl, isDue, health, toBackup, parseBackup, mergeImport, toCSV, toMarkdown, flat, slug };
 });

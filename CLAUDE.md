@@ -76,3 +76,4 @@ No dependencies, no bundler. Don't add any without a strong reason.
    Settings › Actions › General › "Allow GitHub Actions to create and approve pull requests".
 
 When running inside that workflow: don't commit/push or edit `.github/` — the workflow does git itself.
+- `app/lg-agent-core.js` + `app/lg-agent.js` (+ `scripts/galaxy-tools.mjs`) — typed tool registry and step-by-step agent loop used by Jarvis (⚙ Agent mode) and external agents; see `docs/AGENT.md`. Add a capability = add one tool entry.

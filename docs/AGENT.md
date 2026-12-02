@@ -1,0 +1,34 @@
+# Agents: operating the whole Galaxy (Jarvis, Hermes, Claude Code, small models)
+
+One typed **tool registry** is the only way an agent reads or changes the Galaxy. It is designed so a weak model succeeds.
+
+| Where | File | Used by |
+|---|---|---|
+| Protocol, parser, validation, loop (pure) | `app/lg-agent-core.js` | everything |
+| In-app tools (live data, Atlas, plan, courses, Brain…) | `app/lg-agent.js` → `window.LGAgent` | Jarvis (⚙ Agent mode, on by default) |
+| Headless tools on the cloud database | `scripts/galaxy-tools.mjs` | Hermes on the PC, Claude Code, scripts, local models |
+
+## The protocol (what a model has to learn — about 60 tokens)
+Reply with **exactly one JSON object**: `{"tool":"<name>","args":{…}}` to act, or `{"final":"<answer>"}` to finish.
+The app answers `RESULT: {"ok":true,"result":…}` or `{"ok":false,"error":…,"hint":…}` and the model continues. Max 12 steps.
+
+## Why small models cope
+- **Forgiving input**: code fences, prose around the JSON, single quotes, trailing commas, unquoted keys, flat args, arrays of calls,
+  `name/action/function` instead of `tool`, truncated JSON, `<think>` blocks are all accepted.
+- **Repair, not rejection**: typo’d tool → “did you mean”; misnamed argument (`name`→`title`, `q`→`query`) is remapped; `"3"`, `"yes"`,
+  `"tomorrow"`, `"Topics"` are coerced; missing/invalid arguments return the exact rule plus an example call.
+- **No guessing of ids**: tools accept an id *or* a title; ambiguous titles return candidate ids. Lists are bounded and large results are truncated.
+- **Safety rails**: repeated identical calls are cut off, step cap, format-error retries, a model can never approve its own destructive call
+  (`atlas_delete`, `app_action` ask the human; `confirm:true` from a model is ignored). Atlas writes are undoable (`atlas_undo`).
+- **Small prompt**: `systemPrompt()` is about 7k characters (~1.8k tokens) for the 44 in-app tools and 3.6k for the 17 headless ones, including two worked examples (`node scripts/galaxy-tools.mjs prompt`).
+
+## Using it
+- **Jarvis**: just talk. ⚙ toggles Agent mode (off = the old one-shot `actions` block). Messages sent while it is busy are queued.
+- **Hermes / Claude Code** (outside the app): `node scripts/galaxy-tools.mjs catalog | prompt | call <tool> '<json>'`, or pipe a model’s raw reply to
+  `… step`. Needs `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` (the same cloud secrets). Delete needs `GALAXY_ALLOW_DELETE=1`.
+- **Any other agent / model**: give it `systemPrompt()` and run `AgentCore.run({llm, reg, goal})` — `llm(messages) → text` is the only thing you supply.
+
+## Adding a tool
+Add one entry to `DEFS` in `app/lg-agent.js` (and `defs` in `scripts/galaxy-tools.mjs` if it should be headless): name, group, one-line doc, args
+(`'str*'` required string, `'a|b|c'` enum, `{t:'int',min,max,def}`), `write`/`danger`, and `run(args)`. Validation, hints, the catalog and the prompt follow automatically.
+Tests: `tests/agent-core.test.mjs`, `tests/galaxy-tools.test.mjs`.

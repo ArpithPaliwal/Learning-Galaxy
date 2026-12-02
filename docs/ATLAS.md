@@ -49,3 +49,16 @@ Runs in **GitHub Actions** (`.github/workflows/notion-mirror.yml` → `scripts/n
 `tests/notion-mirror.test.mjs` (idempotence, structure, Book untouched, archive, dry run, batching) and `tests/notion-sync-runner.test.mjs`
 (the Actions runner: batching, status doc, redaction, dry mode, workflow wiring).
 Run `npm run check && npm test && npm run build`.
+
+## Domains, research and full screen
+- **Domain colours** (default): every item gets a domain automatically from its words, or from its nearest ancestor — AI (general), LLMs & transformers,
+  Agents/RAG/prompting, Deep learning, Machine learning, Vision & multimodal, MLOps & evals, Math & stats, System design, DSA, Backend & data,
+  Web & frontend, DevOps & cloud, Career & interviews, Other. Override per item (editor → Domain). Other modes: type, status, progress, tag, my colours.
+  The domain is also a `Domain` column in the Notion mirror.
+- **Research with Claude Code**: item editor → “Find resources with Claude”, Atlas ⋯ → “Research all”, Jarvis (`atlas_research`), Mondays, or Actions →
+  *Atlas research*. Claude searches the web/YouTube, verifies each page, and attaches ≤4 links per item through `scripts/atlas-attach.mjs`, which is
+  append-only (no deletions/edits, only public http(s) links, de-duplicated, `src:"claude"` provenance, items retried after 14 days). Prompt: `jobs/atlas-research.md`.
+- **Full screen** (⛶): dotted canvas, one small card per item (colour, type, domain, progress, resource count), every hierarchy line and labelled
+  cross-link drawn; drag cards (positions are remembered per device), pan/zoom (wheel or pinch), click a card to highlight its connections and see its
+  details, double-click to open the editor, `Esc` exits. Layout is deterministic (`layoutCards` in the core) and never overlaps cards.
+- **Agents** can do all of this through tools — see `docs/AGENT.md`.

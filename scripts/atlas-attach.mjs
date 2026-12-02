@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+// Safe writer for the Atlas research job (Claude Code in GitHub Actions). The model never patches documents directly: it hands over a
+// small list of resources per item and THIS script merges them, so a wrong or hostile answer cannot damage anything.
+//   node scripts/atlas-attach.mjs list [limit]                 items worth researching (JSON), least-linked first
+//   node scripts/atlas-attach.mjs attach <itemId> <file|->     attach [{url,label,why}] to one item
+//   node scripts/atlas-attach.mjs skip <itemId>                mark an item as looked at (nothing found) so it is not retried for 14 days
+// Guarantees: existing links/notes/relations/hierarchy are never changed or removed; only http(s) links; no duplicates; at most 4 new
+// links per item per run; `src:"claude"` marks provenance; meta.researched = now; the item must already exist (nothing is created or deleted).
+// Needs SUPABASE_URL, SUPABASE_SERVICE_KEY (and LG_USER_ID if several users) like scripts/db.mjs.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+export const MAX_NEW = 4, RETRY_DAYS = 14;
+const isUrl = (u) => { try { const x = new URL(String(u).trim()); return (x.protocol === 'http:' || x.protocol === 'https:') && !!x.hostname.includes('.') && !/^(localhost|127\.|10\.|192\.168\.)/.test(x.hostname); } catch { return false; } };
+const canon = (u) => { try { const x = new URL(String(u).trim()); x.hash = ''; for (const k of [...x.searchParams.keys()]) if (/^(utm_|fbclid|gclid|si$|feature$)/.test(k)) x.searchParams.delete(k); let h = x.hostname.replace(/^www\./, ''); if (h === 'youtu.be') return 'youtube.com/watch?v=' + x.pathname.slice(1); return h + x.pathname.replace(/\/$/, '') + x.search; } catch { return String(u); } };
+
+/** Pure: merge researched resources into an existing knowledge doc. Returns {doc, added:[...], skipped:[...]} */
+export function applyResearch(doc, resources, now = Date.now()) {
+  const links = Array.isArray(doc.links) ? doc.links.slice() : []; const have = new Set(links.map((l) => canon(l.url))); const added = [], skipped = [];
+  for (const r of Array.isArray(resources) ? resources : []) {
+    if (added.length >= MAX_NEW) { skipped.push({ url: r && r.url, why: 'limit' }); continue; }
+    if (!r || !isUrl(r.url)) { skipped.push({ url: r && r.url, why: 'not a public http(s) link' }); continue; }
+    if (have.has(canon(r.url))) { skipped.push({ url: r.url, why: 'already attached' }); continue; }
+    const link = { label: String(r.label || '').replace(/\s+/g, ' ').trim().slice(0, 200), url: String(r.url).trim(), src: 'claude' }; const why = String(r.why || '').replace(/\s+/g, ' ').trim().slice(0, 240); if (why) link.why = why;
+    links.push(link); have.add(canon(r.url)); added.push(link);
+  }
+  const meta = { ...(doc.meta && typeof doc.meta === 'object' ? doc.meta : {}), researched: now };
+  return { doc: { ...doc, links, meta }, added, skipped };
+}
+/** Pure: which items deserve research now, least-linked first. scope = item id or 'all'. */
+export function pickItems(docs, { limit = 12, now = Date.now(), scope = 'all' } = {}) {
+  const rows = Object.entries(docs).filter(([, d]) => d && typeof d === 'object');
+  if (scope && scope !== 'all') return rows.filter(([id]) => id === scope).map(([id, d]) => ({ id, title: d.title, type: d.type, notes: String(d.notes || '').slice(0, 300), tags: (d.meta && d.meta.tags) || [], links: (d.links || []).length }));
+  const fresh = (d) => d.meta && d.meta.researched && now - d.meta.researched < RETRY_DAYS * 864e5;
+  return rows.filter(([, d]) => !(d.meta && d.meta.inbox) && d.title && !fresh(d) && d.type !== 'resource')
+    .sort((a, b) => (a[1].links || []).length - (b[1].links || []).length || ((b[1].meta && b[1].meta.pinned) ? 1 : 0) - ((a[1].meta && a[1].meta.pinned) ? 1 : 0) || String(a[0]).localeCompare(b[0])).slice(0, Math.max(1, Math.min(30, limit)))
+    .map(([id, d]) => ({ id, title: d.title, type: d.type, notes: String(d.notes || '').slice(0, 300), tags: (d.meta && d.meta.tags) || [], links: (d.links || []).length }));
+}
+
+async function main() {
+  const { SUPABASE_URL, SUPABASE_SERVICE_KEY } = process.env; if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) { console.error('Set SUPABASE_URL and SUPABASE_SERVICE_KEY.'); process.exit(2); }
+  const base = SUPABASE_URL.replace(/\/+$/, ''), H = { apikey: SUPABASE_SERVICE_KEY, authorization: 'Bearer ' + SUPABASE_SERVICE_KEY, 'content-type': 'application/json' };
+  const req = async (url, o = {}) => { const r = await fetch(url, { ...o, headers: { ...H, ...(o.headers || {}) } }); if (!r.ok) { console.error('HTTP ' + r.status); process.exit(1); } const t = await r.text(); return t ? JSON.parse(t) : null; };
+  let uid = process.env.LG_USER_ID; if (!uid) { const u = ((await req(base + '/auth/v1/admin/users?per_page=50')) || {}).users || []; if (u.length !== 1) { console.error(u.length ? 'Several users: set LG_USER_ID.' : 'No user yet.'); process.exit(2); } uid = u[0].id; }
+  const q = 'user_id=eq.' + encodeURIComponent(uid), [cmd, a, b] = process.argv.slice(2);
+  const loadAll = async () => Object.fromEntries((await req(`${base}/rest/v1/lg_docs?${q}&col=eq.knowledge&deleted=is.false&select=path,data&limit=10000`)).map((r) => [r.path.split('/')[1], r.data]));
+  const save = (id, doc) => req(`${base}/rest/v1/lg_docs?on_conflict=user_id,path`, { method: 'POST', headers: { prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ user_id: uid, path: 'knowledge/' + id, col: 'knowledge', data: { ...doc, updated: new Date().toISOString() }, updated: Date.now(), deleted: false }]) });
+  if (cmd === 'list') { console.log(JSON.stringify(pickItems(await loadAll(), { limit: Number(a) || 12, scope: process.env.SCOPE || 'all' }), null, 1)); return; }
+  if (cmd === 'attach' || cmd === 'skip') {
+    if (!/^[A-Za-z0-9_\-.~:@+]{1,200}$/.test(a || '')) { console.error('bad item id'); process.exit(2); }
+    const cur = (await req(`${base}/rest/v1/lg_docs?${q}&path=eq.${encodeURIComponent('knowledge/' + a)}&deleted=is.false&select=data`))[0]; if (!cur) { console.error('no such Atlas item (nothing is ever created here)'); process.exit(1); }
+    let res = []; if (cmd === 'attach') { try { res = JSON.parse(b === '-' ? readFileSync(0, 'utf8') : readFileSync(b, 'utf8')); } catch { console.error('resources must be a JSON array [{url,label,why}]'); process.exit(2); } }
+    const out = applyResearch(cur.data, res); await save(a, out.doc); console.log(JSON.stringify({ id: a, added: out.added.length, skipped: out.skipped })); return;
+  }
+  console.error('usage: list [limit] | attach <id> <file|-> | skip <id>'); process.exit(2);
+}
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await main();
