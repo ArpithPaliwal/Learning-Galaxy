@@ -139,7 +139,7 @@
 .kn-full{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;background:#1B1C23;color:#e8eaf8;font:14px/1.4 var(--f-body,system-ui,sans-serif)}
 .kn-fbar{display:flex;gap:8px;align-items:center;padding:8px 10px;background:#15161cE6;border-bottom:1px solid #2c2e3a;flex-wrap:wrap;padding-top:max(8px,env(safe-area-inset-top))}
 .kn-fbar input{flex:1;min-width:120px;max-width:320px}.kn-fbar select{width:auto;max-width:210px}
-.kn-fview{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;cursor:grab;background-color:#1B1C23;background-image:radial-gradient(circle,#38383D 1.6px,transparent 2.2px);background-size:28px 28px}
+.kn-fview{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;cursor:grab;background-color:#1B1C23;background-image:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABwAAAAcCAIAAAD9b0jDAAAAUUlEQVR42mOUllFmoDZgYqABGDV01NBRQ+lrKDMzEwsLMyMjIzUNFRUVkZOR5uRgp6ahf//8+f3nz7//JHifhaCK12/ejSapUUNHDR01lBgAACeoC/+ESClsAAAAAElFTkSuQmCC);background-size:28px 28px}
 .kn-fview:active{cursor:grabbing}
 .kn-fworld{position:absolute;left:0;top:0;transform-origin:0 0}
 .kn-fworld svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
@@ -591,7 +591,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   function edgePath(a, b) { const A1 = FS.pos[a], B1 = FS.pos[b]; const dx = B1.x - A1.x, dy = B1.y - A1.y; const sx = Math.abs(dx) / (FW / 2 + 1e-6), sy = Math.abs(dy) / (FH / 2 + 1e-6); const f = (m) => 1 / Math.max(m, 1e-6);
     const k1 = Math.min(f(sx), f(sy)) * 1.0, ex = A1.x + dx * k1, ey = A1.y + dy * k1, ex2 = B1.x - dx * k1, ey2 = B1.y - dy * k1; const mx = (ex + ex2) / 2, my = (ey + ey2) / 2, nx = -dy * 0.12, ny = dx * 0.12; return { d: `M${ex},${ey} Q${mx + nx},${my + ny} ${ex2},${ey2}`, mx: mx + nx / 2, my: my + ny / 2 }; }
   function paintFull() {
-    const ov = FS.ov, v = FS.v; $('#knFw', ov).style.transform = `translate(${v.x}px,${v.y}px) scale(${v.k})`; const view = $('#knFv', ov); view.style.backgroundSize = `${28 * v.k}px ${28 * v.k}px`; view.style.backgroundPosition = `${v.x + 12 * v.k}px ${v.y}px`;
+    const ov = FS.ov, v = FS.v; $('#knFw', ov).style.transform = `translate(${v.x}px,${v.y}px) scale(${v.k})`; const view = $('#knFv', ov); view.style.backgroundSize = `${28 * v.k}px ${28 * v.k}px`; view.style.backgroundPosition = `${v.x}px ${v.y}px`; view.style.imageRendering = v.k >= 1.5 ? 'pixelated' : 'auto';
     const sel = FS.sel && get(FS.sel) ? FS.sel : null; const near = new Set(); if (sel) { near.add(sel); const x = get(sel); if (x.parent) near.add(x.parent); A.items.forEach((o) => { if (o.parent === sel) near.add(o.id); }); x.rels.forEach((r) => near.add(r.to)); Core.incoming(A.items, sel).forEach((r) => near.add(r.from)); }
     const q = FS.q; const hit = (x) => !q || (x.title + ' ' + x.notes + ' ' + x.meta.tags.join(' ')).toLowerCase().includes(q);
     ov.querySelectorAll('.kn-fc').forEach((c) => { const x = get(c.dataset.id); const dim = (sel && !near.has(x.id)) || !hit(x); c.classList.toggle('dim', !!dim); c.classList.toggle('sel', x.id === sel); c.classList.toggle('hit', !!q && hit(x)); });
