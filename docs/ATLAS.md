@@ -85,3 +85,5 @@ instead of leaving the app (`app/lg-close.js`).
 
 ## Tiles mode
 ▦ Tiles is a view next to 2D / 3D / Cards: the dotted canvas with one small card per item and all connections, inside the Atlas. ⛶ makes it full screen and ⤡ brings it back. ⛶ Tiles full screen in the top bar goes straight to full screen. An “About …” focus (from Jarvis, or `api.openFull({about})`) shows only what is about a subject plus its direct connections, with a ✕ chip to show everything again. If nothing matches, it says why and offers “Show everything”. Selecting a tile opens its notes, related items and resources inside the map; “+ More” expands the full notes and resource list. The built-in Jarvis panel can be hidden/shown and toggled between small and large, asks about the selected tile with its notes/resources as context, and offers the existing mic control.
+
+Selecting a tile in Tiles opens a details table beside the summary: **Notes** (full text), **Videos** (YouTube/Vimeo thumbnails that play in place) and **Resources** (link previews), plus the relationships. On phones Jarvis docks as a one-line bar under the details.
