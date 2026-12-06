@@ -62,8 +62,8 @@ export async function fetchYoutubeText(input, { maxChars = MAX_TEXT, fetcher = g
   const tracks = player && player.captions && player.captions.playerCaptionsTracklistRenderer && player.captions.playerCaptionsTracklistRenderer.captionTracks;
   const tr = pickTrack(tracks);
   if (tr) { try { let u = tr.baseUrl.replace(/&fmt=\w+/, ''); const body = await fetcher(u + '&fmt=json3'); const text = captionsToText(body) || captionsToText(await fetcher(u)); if (text) { out.text = clip(text, maxChars); out.textKind = tr.kind === 'asr' ? 'auto captions' : 'captions'; out.lang = tr.languageCode; } } catch (e) { out.note = ((out.note ? out.note + '; ' : '') + 'captions: ' + e.message).slice(0, 200); } }
-  if (!out.text && (tracks ? tracks.length > 0 : !player) && ytdlp) { /* no tracks listed = the video has none, so don't ask yt-dlp; only ask when the page itself could not be read */ const y = ytdlp(id); if (y.text) { out.text = clip(y.text, maxChars); out.textKind = y.kind || 'captions'; out.note = ''; } else if (y.note) out.note = ((out.note ? out.note + '; ' : '') + y.note).slice(0, 220); }
-  if (!out.text) { out.textKind = out.desc ? 'description' : 'none'; out.note = out.note || (tracks && tracks.length ? 'captions could not be downloaded from here' : 'this video has no captions'); }
+  if (!out.text && (tracks ? tracks.length > 0 : !(player && player.videoDetails)) && ytdlp) { /* no tracks listed = the video has none, so don't ask yt-dlp; only ask when the page itself could not be read */ const y = ytdlp(id); if (y.text) { out.text = clip(y.text, maxChars); out.textKind = y.kind || 'captions'; out.note = ''; } else if (y.note) out.note = ((out.note ? out.note + '; ' : '') + y.note).slice(0, 220); }
+  if (!out.text) { out.textKind = out.desc ? 'description' : 'none'; out.note = out.note || (tracks && tracks.length ? 'captions could not be downloaded from here' : player && player.videoDetails ? 'this video has no captions' : 'YouTube did not show the video page to this server (bot check), so captions could not be read'); }
   return out;
 }
 

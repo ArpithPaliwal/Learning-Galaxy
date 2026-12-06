@@ -40,6 +40,9 @@ test('fetchYoutubeText: YouTube blocks captions -> yt-dlp fallback; if that fail
   assert.equal(none.text, ''); assert.equal(none.textKind, 'description'); assert.match(none.note, /not installed/); assert.match(none.desc, /RAG/);
   const noCaps = await fetchYoutubeText('zduSFxRajkE', { fetcher: async (u) => (u.includes('oembed') ? '{}' : page({ captions: undefined })), ytdlp: () => ({ text: 'x' }) });
   assert.equal(noCaps.textKind, 'description'); assert.equal(noCaps.text, '', 'a video with no caption tracks is not sent to yt-dlp');
+  const blocked = await fetchYoutubeText('zduSFxRajkE', { fetcher: async (u) => (u.includes('oembed') ? '{}' : 'x ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}}; var a=1;'), ytdlp: () => ({ text: 'rescued', kind: 'captions' }) });
+  assert.equal(blocked.text, 'rescued', 'a bot-check page is not "no captions": yt-dlp is asked');
+  assert.match((await fetchYoutubeText('zduSFxRajkE', { fetcher: async (u) => (u.includes('oembed') ? '{}' : 'x ytInitialPlayerResponse = {"playabilityStatus":{}}; var a=1;'), ytdlp: () => ({ text: '' }) })).note, /bot check/);
   await assert.rejects(() => fetchYoutubeText('https://example.com'), /not a YouTube/);
   const big = await fetchYoutubeText('zduSFxRajkE', { fetcher: async (u) => (u.includes('oembed') ? '{}' : u.includes('/cap') ? JSON.stringify({ events: [{ segs: [{ utf8: 'w '.repeat(20000) }] }] }) : page()), ytdlp: () => ({ text: '' }), maxChars: 1000 });
   assert.ok(big.text.length <= 1001 && MAX_TEXT > 1000);
