@@ -3,13 +3,16 @@
 // small list of resources per item and THIS script merges them, so a wrong or hostile answer cannot damage anything.
 //   node scripts/atlas-attach.mjs list [limit]                 items worth researching (JSON), least-linked first
 //   node scripts/atlas-attach.mjs attach <itemId> <file|->     attach [{url,label,why}] to one item
-//   node scripts/atlas-attach.mjs enrich [limit]               save each YouTube link's description + captions (fetched from YouTube itself, never written by a model)
+//   node scripts/atlas-attach.mjs enrich [limit] [--upgrade]   save each YouTube link's description + captions (fetched from YouTube itself, never written by a model).
+//                                                              --upgrade (run on the learner's PC, where YouTube allows caption downloads): also give description-only videos one caption attempt
 //   node scripts/atlas-attach.mjs skip <itemId>                mark an item as looked at (nothing found) so it is not retried for 14 days
 // Guarantees: existing links/notes/relations/hierarchy are never changed or removed; only http(s) links; no duplicates; at most 4 new
 // links per item per run; `src:"claude"` marks provenance; meta.researched = now; the item must already exist (nothing is created or deleted).
 // Needs SUPABASE_URL, SUPABASE_SERVICE_KEY (and LG_USER_ID if several users) like scripts/db.mjs.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { fetchYoutubeText, idOf, MAX_TEXT, MAX_DESC } from './yt-text.mjs';
 
 export const MAX_NEW = 4, RETRY_DAYS = 14;
@@ -31,17 +34,17 @@ export function applyResearch(doc, resources, now = Date.now()) {
 }
 const TK = ['captions', 'auto captions', 'description', 'none'];
 /** Pure: YouTube links (any item) that have no description/transcript yet and were never tried. Newest-researched items first. */
-export function planEnrich(docs, { limit = 25 } = {}) {
+export function planEnrich(docs, { limit = 25, upgrade = false } = {}) {
   const out = [];
-  for (const [id, d] of Object.entries(docs)) { if (!d || typeof d !== 'object' || (d.meta && d.meta.inbox)) continue; for (const l of Array.isArray(d.links) ? d.links : []) { const vid = idOf(l && l.url); if (vid && !l.tk && !l.text && !l.desc) out.push({ id, url: l.url, vid, label: l.label || '' }); } }
+  for (const [id, d] of Object.entries(docs)) { if (!d || typeof d !== 'object' || (d.meta && d.meta.inbox)) continue; for (const l of Array.isArray(d.links) ? d.links : []) { const vid = idOf(l && l.url); if (vid && ((!l.tk && !l.text && !l.desc) || (upgrade && l.tk === 'description' && !l.text && !l.tt))) out.push({ id, url: l.url, vid, label: l.label || '' }); } }
   const seen = new Set(); return out.filter((x) => { const k = x.id + x.vid; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, Math.max(1, Math.min(60, limit)));
 }
 /** Pure: write fetched video text onto the matching links of one doc. Only desc/text/tk are touched; everything else stays byte-for-byte. */
-export function applyText(doc, results) {
+export function applyText(doc, results, { upgrade = false, now = Date.now() } = {}) {
   const byVid = new Map((results || []).filter((r) => r && r.id).map((r) => [r.id, r])); let n = 0;
-  const links = (Array.isArray(doc.links) ? doc.links : []).map((l) => { const r = byVid.get(idOf(l && l.url)); if (!r || l.tk || l.text || l.desc) return l;
+  const links = (Array.isArray(doc.links) ? doc.links : []).map((l) => { const r = byVid.get(idOf(l && l.url)); const fresh = !l.tk && !l.text && !l.desc, up = upgrade && l && l.tk === 'description' && !l.text && !l.tt; if (!r || !(fresh || up)) return l;
     const text = String(r.text || '').slice(0, MAX_TEXT), desc = String(r.desc || '').slice(0, MAX_DESC), tk = text ? (r.textKind === 'auto captions' ? 'auto captions' : 'captions') : desc ? 'description' : 'none';
-    n++; return { ...l, ...(desc ? { desc } : {}), ...(text ? { text } : {}), tk: TK.includes(tk) ? tk : 'none' }; });
+    n++; const keepDesc = desc && (!l.desc || desc.length >= l.desc.length) ? desc : l.desc; return { ...l, ...(keepDesc ? { desc: keepDesc } : {}), ...(text ? { text } : {}), tk: TK.includes(tk) ? tk : 'none', ...(upgrade ? { tt: now } : {}) }; });
   return { doc: n ? { ...doc, links } : doc, changed: n };
 }
 /** Pure: which items deserve research now, least-linked first. scope = item id or 'all'. */
@@ -55,6 +58,8 @@ export function pickItems(docs, { limit = 12, now = Date.now(), scope = 'all' } 
 }
 
 async function main() {
+  // on the learner's PC the credentials live in %LOCALAPPDATA%/learning-galaxy/mirror.env (never committed); in GitHub Actions they are already in the environment
+  if (!process.env.SUPABASE_URL) { const f = join(process.env.LOCALAPPDATA || join(process.env.HOME || '.', '.config'), 'learning-galaxy', 'mirror.env'); if (existsSync(f)) for (const line of readFileSync(f, 'utf8').split(/\r?\n/)) { const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*)\s*$/); if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, ''); } }
   const { SUPABASE_URL, SUPABASE_SERVICE_KEY } = process.env; if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) { console.error('Set SUPABASE_URL and SUPABASE_SERVICE_KEY.'); process.exit(2); }
   const base = SUPABASE_URL.replace(/\/+$/, ''), H = { apikey: SUPABASE_SERVICE_KEY, authorization: 'Bearer ' + SUPABASE_SERVICE_KEY, 'content-type': 'application/json' };
   const req = async (url, o = {}) => { const r = await fetch(url, { ...o, headers: { ...H, ...(o.headers || {}) } }); if (!r.ok) { console.error('HTTP ' + r.status); process.exit(1); } const t = await r.text(); return t ? JSON.parse(t) : null; };
@@ -70,9 +75,9 @@ async function main() {
     const out = applyResearch(cur.data, res); await save(a, out.doc); console.log(JSON.stringify({ id: a, added: out.added.length, skipped: out.skipped })); return;
   }
   if (cmd === 'enrich') {
-    const docs = await loadAll(), plan = planEnrich(docs, { limit: Number(a) || 25 }), got = new Map(), stats = { planned: plan.length, captions: 0, 'auto captions': 0, description: 0, none: 0, failed: 0 };
+    const upgrade = process.argv.includes('--upgrade'), docs = await loadAll(), plan = planEnrich(docs, { limit: Number(a) || 25, upgrade }), got = new Map(), stats = { planned: plan.length, captions: 0, 'auto captions': 0, description: 0, none: 0, failed: 0 };
     for (const p of plan) { if (got.has(p.vid)) continue; try { const r = await fetchYoutubeText(p.url); got.set(p.vid, r); stats[r.textKind === 'captions' || r.textKind === 'auto captions' || r.textKind === 'description' ? r.textKind : 'none']++; } catch (e) { stats.failed++; console.error('skip ' + p.vid + ': ' + e.message); } await new Promise((r) => setTimeout(r, 1200)); }
-    let docsChanged = 0; for (const id of [...new Set(plan.map((p) => p.id))]) { const out = applyText(docs[id], [...got.values()]); if (out.changed) { await save(id, out.doc); docsChanged++; } }
+    let docsChanged = 0; for (const id of [...new Set(plan.map((p) => p.id))]) { const out = applyText(docs[id], [...got.values()], { upgrade }); if (out.changed) { await save(id, out.doc); docsChanged++; } }
     console.log(JSON.stringify({ ...stats, itemsUpdated: docsChanged })); return;
   }
   console.error('usage: list [limit] | attach <id> <file|-> | enrich [limit] | skip <id>'); process.exit(2);

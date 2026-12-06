@@ -130,7 +130,7 @@
       parent: r.parent && r.parent !== (id || r.id) ? String(r.parent) : null,
       order: Number.isFinite(+r.order) ? +r.order : 0,
       notes: str(r.notes),
-      links: (Array.isArray(r.links) ? r.links : []).filter((l) => l && isUrl(l.url)).map((l) => Object.assign({ label: str(l.label, 200), url: String(l.url).trim() }, l.src === 'claude' ? { src: 'claude' } : {}, l.why ? { why: str(l.why, 240) } : {}, l.desc ? { desc: str(l.desc, 800) } : {}, l.text ? { text: str(l.text, 8000) } : {}, TEXT_KINDS.includes(l.tk) ? { tk: l.tk } : {})),
+      links: (Array.isArray(r.links) ? r.links : []).filter((l) => l && isUrl(l.url)).map((l) => Object.assign({ label: str(l.label, 200), url: String(l.url).trim() }, l.src === 'claude' ? { src: 'claude' } : {}, l.why ? { why: str(l.why, 240) } : {}, l.desc ? { desc: str(l.desc, 800) } : {}, l.text ? { text: str(l.text, 8000) } : {}, TEXT_KINDS.includes(l.tk) ? { tk: l.tk } : {}, Number.isFinite(+l.tt) && +l.tt > 0 ? { tt: +l.tt } : {})),
       rels: (Array.isArray(r.rels) ? r.rels : []).filter((x) => x && x.to && str(x.label).trim()).map((x) => ({ to: String(x.to), label: str(x.label, MAX_LABEL).trim() })),
       meta: {
         status: STATUSES.includes(meta.status) ? meta.status : 'idea',

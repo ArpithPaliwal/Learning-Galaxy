@@ -37,7 +37,7 @@ export function captionsViaYtDlp(id, lang = 'en') {
   try {
     const args = ['--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', lang + '.*,' + lang, '--sub-format', 'json3', '--no-warnings', '--no-playlist', '--socket-timeout', '20', '-o', join(dir, '%(id)s.%(ext)s'), 'https://www.youtube.com/watch?v=' + id];
     let r = spawnSync('yt-dlp', args, { timeout: 90000, encoding: 'utf8' });
-    if (r.error) for (const py of ['python3', 'python', 'py']) { r = spawnSync(py, ['-m', 'yt_dlp', ...args], { timeout: 90000, encoding: 'utf8' }); if (!r.error) break; }
+    if (r.error) for (const py of ['py', 'python', 'python3']) { r = spawnSync(py, ['-m', 'yt_dlp', ...args], { timeout: 90000, encoding: 'utf8' }); if (!r.error && !/No module named/i.test(String(r.stderr || ''))) break; }
     if (r.error || /No module named/i.test(String(r.stderr || ''))) return { text: '', note: 'yt-dlp is not installed' };
     const f = readdirSync(dir).filter((x) => x.endsWith('.json3')).sort((a, b) => (/orig/.test(a) ? 1 : 0) - (/orig/.test(b) ? 1 : 0))[0];
     if (!f) return { text: '', note: 'yt-dlp found no captions (' + String(r.stderr || '').split('\n').filter(Boolean).pop().slice(0, 120) + ')' };

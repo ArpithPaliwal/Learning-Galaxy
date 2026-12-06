@@ -39,7 +39,7 @@ const sel = (name) => (name ? { select: { name: String(name).replace(/,/g, ' ').
 
 export function contentHash(item, items) {
   const path = core.pathOf(items, item.id).map((a) => a.title).join(' / ');
-  return createHash('sha256').update(JSON.stringify([item.title, item.type, item.parent || '', path, item.meta.status, item.meta.progress, item.meta.tags, !!item.meta.pinned, item.meta.color || '', (() => { const c = core.classify(items, item, items.taxonomy); return c.catName + '/' + c.subName; })(), item.notes, item.links.map(({ desc, text, tk, ...rest }) => rest), item.rels, item.topicRef || ''])).digest('hex').slice(0, 32);
+  return createHash('sha256').update(JSON.stringify([item.title, item.type, item.parent || '', path, item.meta.status, item.meta.progress, item.meta.tags, !!item.meta.pinned, item.meta.color || '', (() => { const c = core.classify(items, item, items.taxonomy); return c.catName + '/' + c.subName; })(), item.notes, item.links.map(({ desc, text, tk, tt, ...rest }) => rest), item.rels, item.topicRef || ''])).digest('hex').slice(0, 32);
 }
 /** items.taxonomy (optional) = the user's category tree from meta/atlasTaxonomy; Domain holds the subcategory name. */
 export function itemProps(item, items, archived = false) {

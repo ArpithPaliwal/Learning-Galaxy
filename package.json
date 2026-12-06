@@ -9,7 +9,8 @@
     "test": "node --test \"tests/*.test.mjs\"",
     "build": "node scripts/build.mjs",
     "icons": "node scripts/render-icons.mjs",
-    "build:artifact": "node scripts/build-artifact.mjs"
+    "build:artifact": "node scripts/build-artifact.mjs",
+    "video-text": "node scripts/atlas-attach.mjs enrich 40 --upgrade"
   },
   "engines": {
     "node": ">=20"

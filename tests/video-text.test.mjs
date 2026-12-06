@@ -62,6 +62,15 @@ test('planEnrich picks only YouTube links never tried; applyText touches only de
   assert.equal(planEnrich({ a: out.doc }, {}).length, 0);
 });
 
+test('upgrade (PC run): description-only videos get one caption attempt; captions are never overwritten; no endless retries', () => {
+  const d = { title: 'x', links: [{ label: 'a', url: 'https://youtu.be/zduSFxRajkE', desc: 'short', tk: 'description' }, { label: 'b', url: 'https://youtu.be/aircAruvnKk', desc: 'd', text: 'real', tk: 'captions' }, { label: 'c', url: 'https://youtu.be/dQw4w9WgXcQ', desc: 'd', tk: 'description', tt: 5 }] };
+  assert.deepEqual(planEnrich({ x: d }, {}).map((p) => p.vid), [], 'GitHub-style run never re-reads description-only links');
+  assert.deepEqual(planEnrich({ x: d }, { upgrade: true }).map((p) => p.vid), ['zduSFxRajkE'], 'only the one never tried from a PC');
+  const out = applyText(d, [{ id: 'zduSFxRajkE', desc: 'a much longer description', text: 'the transcript', textKind: 'captions' }, { id: 'aircAruvnKk', text: 'x' }, { id: 'dQw4w9WgXcQ', text: 'y' }], { upgrade: true, now: 99 });
+  assert.equal(out.changed, 1); assert.deepEqual(out.doc.links[0], { label: 'a', url: 'https://youtu.be/zduSFxRajkE', desc: 'a much longer description', text: 'the transcript', tk: 'captions', tt: 99 }); assert.equal(out.doc.links[1].text, 'real'); assert.equal(out.doc.links[2].text, undefined);
+  const none = applyText(d, [{ id: 'zduSFxRajkE', desc: 'short', text: '' }], { upgrade: true, now: 7 }).doc.links[0]; assert.equal(none.tk, 'description'); assert.equal(none.tt, 7); assert.equal(planEnrich({ x: { links: [none] } }, { upgrade: true }).length, 0, 'attempted once, not retried');
+  assert.equal(K.normalize({ title: 'x', links: [{ url: 'https://a.com', tt: 12 }, { url: 'https://b.com', tt: 'junk' }] }, 'k-z').links.map((l) => l.tt).join(), '12,');
+});
 test('Atlas search finds a word only said in a video (transcript or description) and says so', () => {
   const a = mk('Retrieval', { links: [{ label: 'Intro video', url: 'https://www.youtube.com/watch?v=zduSFxRajkE', text: 'first you do the chunking of long documents into passages', tk: 'captions' }] });
   const b = mk('Cooking'); const c = mk('Pasta', { links: [{ label: 'x', url: 'https://www.youtube.com/watch?v=aircAruvnKk', desc: 'boil water, never salt late', tk: 'description' }] });
@@ -84,7 +93,7 @@ test('meaning search embeds a short slice of the video text; Notion is not rewri
   const t = S.itemText(a); assert.match(t, /About chunking/); assert.match(t, /overlap windows/); assert.ok(t.length < 1700);
   const plain = mk('Retrieval', { id: 'k-same', links: [{ label: 'v', url: 'https://youtu.be/zduSFxRajkE' }] }), withText = K.normalize({ ...plain, links: [{ ...plain.links[0], desc: 'd', text: 't', tk: 'captions' }] }, 'k-same');
   assert.equal(contentHash(plain, [plain]), contentHash(withText, [withText]));
-  const src = readFileSync('scripts/lib/notion-mirror.mjs', 'utf8'); assert.ok(!/l\.(text|desc)\b|link\.(text|desc)\b/.test(src), 'the mirror must not read link text/desc'); assert.match(src, /\{ desc, text, tk, \.\.\.rest \}/);
+  const src = readFileSync('scripts/lib/notion-mirror.mjs', 'utf8'); assert.ok(!/l\.(text|desc)\b|link\.(text|desc)\b/.test(src), 'the mirror must not read link text/desc'); assert.match(src, /\{ desc, text, tk, tt, \.\.\.rest \}/);
 });
 test('wiring: workflow, menu button, Jarvis tool and job prompts', () => {
   const y = readFileSync('.github/workflows/video-text.yml', 'utf8'), kn = readFileSync('app/lg-knowledge.js', 'utf8'), ag = readFileSync('app/lg-agent.js', 'utf8');
