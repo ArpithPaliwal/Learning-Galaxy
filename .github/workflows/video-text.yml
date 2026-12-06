@@ -13,6 +13,10 @@ on:
         description: how many videos to read this run (1-60)
         required: false
         default: '25'
+      probe:
+        description: optional test - a YouTube link to read once and report (changes no data)
+        required: false
+        default: ''
   workflow_run:
     workflows: ["Atlas research"]
     types: [completed]
@@ -33,6 +37,7 @@ jobs:
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       LG_USER_ID: ${{ secrets.LG_USER_ID }}
       LIMIT: ${{ inputs.limit || '25' }}
+      PROBE: ${{ inputs.probe }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,7 +45,13 @@ jobs:
           node-version: 24
       - name: Install yt-dlp (reads captions YouTube hides from plain requests)
         run: python3 -m pip install --user --quiet yt-dlp || echo "::warning::yt-dlp could not be installed; only descriptions will be saved"
+      - name: Probe one video (diagnostic, writes nothing)
+        if: env.PROBE != ''
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          node scripts/yt-text.mjs "$PROBE" 300 | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);console.log(JSON.stringify({id:j.id,title:j.title,textKind:j.textKind,descChars:j.desc.length,textChars:j.text.length,sample:j.text.slice(0,120),note:j.note}))})" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Save descriptions and captions
+        if: env.PROBE == ''
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then echo "::notice::Supabase secrets are not set; nothing to do."; exit 0; fi
           if ! echo "$LIMIT" | grep -Eq '^[0-9]{1,2}$'; then LIMIT=25; fi
