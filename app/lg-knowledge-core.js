@@ -340,6 +340,7 @@
   function linkKind(url) {
     const u = String(url || ''); let m;
     if ((m = u.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/))) return { kind: 'youtube', name: 'YouTube', id: m[1], thumb: 'https://i.ytimg.com/vi/' + m[1] + '/hqdefault.jpg', embed: 'https://www.youtube-nocookie.com/embed/' + m[1] };
+    if ((m = u.match(/youtube\.com\/playlist\?(?:.*&)?list=([\w-]{10,})/))) return { kind: 'playlist', name: 'YouTube playlist', id: m[1], embed: 'https://www.youtube-nocookie.com/embed/videoseries?list=' + m[1] };
     if ((m = u.match(/instagram\.com\/(p|reel|reels|tv)\/([\w-]+)/))) return { kind: 'instagram', name: 'Instagram', id: m[2], embed: 'https://www.instagram.com/' + (m[1] === 'reels' ? 'reel' : m[1]) + '/' + m[2] + '/embed' };
     if ((m = u.match(/instagram\.com\/([\w.]+)\/?(?:\?|$)/))) return { kind: 'instagram', name: 'Instagram', id: m[1], profile: true, embed: 'https://www.instagram.com/' + m[1] + '/embed' };
     if (/(^|\/\/)(www\.)?(twitter|x)\.com\//.test(u)) return { kind: 'twitter', name: 'X / Twitter' };

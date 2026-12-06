@@ -88,7 +88,7 @@
     pvPend[url] = 1; let d = {};
     try {
       const enc = encodeURIComponent(url);
-      if (['youtube', 'vimeo', 'twitter', 'tiktok'].includes(k.kind)) { const j = await (await fetch('https://noembed.com/embed?url=' + enc)).json(); d = { title: j.title, author: j.author_name, image: j.thumbnail_url }; }
+      if (['youtube', 'playlist', 'vimeo', 'twitter', 'tiktok'].includes(k.kind)) { const j = await (await fetch('https://noembed.com/embed?url=' + enc)).json(); d = { title: j.title, author: j.author_name, image: j.thumbnail_url }; }
       else { const j = await (await fetch('https://api.microlink.io/?url=' + enc)).json(); d = j.status === 'success' ? { title: j.data.title, desc: j.data.description, image: j.data.image && j.data.image.url, author: j.data.publisher } : { err: 1 }; }
     } catch (e) { d = { err: 1 }; }
     PV[url] = d; if (!d.err) persistPv(); pvRefreshSoon();
@@ -104,8 +104,8 @@
   document.addEventListener('click', (e) => {
     const pl = e.target.closest && e.target.closest('.kn [data-play], .kn-full [data-play]'); if (!pl) return;
     const box = pl.closest('.kn-pv'), k = Core.linkKind(box.dataset.url); if (!k.embed) return;
-    const f = document.createElement('iframe'); f.src = k.embed + (k.kind === 'youtube' ? '?autoplay=1&rel=0' : '');
-    f.style.height = (k.kind === 'youtube' ? box.clientWidth * 9 / 16 : Math.min(520, Math.max(400, box.clientWidth * 1.25))) + 'px';
+    const f = document.createElement('iframe'); f.src = k.embed + (k.kind === 'youtube' ? '?autoplay=1&rel=0' : k.kind === 'playlist' ? '&autoplay=1&rel=0' : '');
+    f.style.height = (k.kind === 'youtube' || k.kind === 'playlist' ? box.clientWidth * 9 / 16 : Math.min(520, Math.max(400, box.clientWidth * 1.25))) + 'px';
     f.allow = 'autoplay; encrypted-media; picture-in-picture'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; pl.replaceWith(f); box.classList.add('emb');
   });
 
@@ -751,7 +751,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   function fitFull() { const view = $('#knFv', FS.ov), W = view.clientWidth, H = view.clientHeight; const P = Object.values(FS.pos); if (!P.length) return; const x0 = Math.min(...P.map((p) => p.x)) - FW, x1 = Math.max(...P.map((p) => p.x)) + FW, y0 = Math.min(...P.map((p) => p.y)) - FH * 1.5, y1 = Math.max(...P.map((p) => p.y)) + FH * 1.5; const k = Math.max(0.15, Math.min(W / (x1 - x0), H / (y1 - y0), 1.3)); FS.v = { k, x: W / 2 - k * (x0 + x1) / 2, y: H / 2 - k * (y0 + y1) / 2 }; paintFull(); }
   function centerOn(id) { const view = $('#knFv', FS.ov), p = FS.pos[id]; if (!p) return; const k = Math.max(FS.v.k, 0.9); FS.v = { k, x: view.clientWidth / 2 - k * p.x, y: view.clientHeight / 2 - k * p.y }; paintFull(); }
   function fdTable(x) {
-    const vids = x.links.filter((l) => { const k = Core.linkKind(l.url); return k.kind === 'youtube' || k.kind === 'vimeo' || (k.embed && k.kind !== 'instagram'); });
+    const vids = x.links.filter((l) => { const k = Core.linkKind(l.url); return k.kind === 'youtube' || k.kind === 'playlist' || k.kind === 'vimeo' || (k.embed && k.kind !== 'instagram'); });
     const rest = x.links.filter((l) => !vids.includes(l));
     const row = (h, body, n) => `<tr><th>${h}${n != null ? ` <small>${n}</small>` : ''}</th><td>${body}</td></tr>`;
     const notes = x.notes ? `<div class="kn-fnotes">${esc(x.notes).replace(/\n/g, '<br>')}</div>` : '<span class="kn-fnone">No notes yet</span>';

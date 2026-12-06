@@ -101,3 +101,10 @@ test('wiring: workflow, menu button, Jarvis tool and job prompts', () => {
   assert.match(kn, /runWorkflow\('video-text\.yml'/); assert.match(ag, /name: 'atlas_video_text'/);
   assert.match(readFileSync('jobs/atlas-research.md', 'utf8'), /Do NOT copy or summarise video transcripts/); assert.match(readFileSync('jobs/daily.md', 'utf8'), /never write a transcript yourself/);
 });
+
+test('YouTube playlists are recognised, previewable (embed) and kept as videos in the tile', () => {
+  const k = K.linkKind('https://www.youtube.com/playlist?list=PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi');
+  assert.equal(k.kind, 'playlist'); assert.equal(k.id, 'PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi'); assert.match(k.embed, /videoseries\?list=PLZHQ/);
+  assert.equal(K.linkKind('https://www.youtube.com/watch?v=aircAruvnKk&list=PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi').kind, 'youtube', 'a video inside a playlist is still a video');
+  assert.match(readFileSync('jobs/atlas-research.md', 'utf8'), /PLAYLIST/); assert.match(readFileSync('app/lg-knowledge.js', 'utf8'), /k\.kind === 'playlist'/);
+});
