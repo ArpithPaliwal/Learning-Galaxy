@@ -10,6 +10,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  /** What a link's `text` is: real captions, YouTube's auto captions, only the page description, or nothing available (so it is not retried). */
+  const TEXT_KINDS = ['captions', 'auto captions', 'description', 'none'];
   const TYPES = ['area', 'topic', 'concept', 'resource', 'project', 'note'];
   const STATUSES = ['idea', 'active', 'paused', 'done'];
   const ID_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
@@ -128,7 +130,7 @@
       parent: r.parent && r.parent !== (id || r.id) ? String(r.parent) : null,
       order: Number.isFinite(+r.order) ? +r.order : 0,
       notes: str(r.notes),
-      links: (Array.isArray(r.links) ? r.links : []).filter((l) => l && isUrl(l.url)).map((l) => Object.assign({ label: str(l.label, 200), url: String(l.url).trim() }, l.src === 'claude' ? { src: 'claude' } : {}, l.why ? { why: str(l.why, 240) } : {})),
+      links: (Array.isArray(r.links) ? r.links : []).filter((l) => l && isUrl(l.url)).map((l) => Object.assign({ label: str(l.label, 200), url: String(l.url).trim() }, l.src === 'claude' ? { src: 'claude' } : {}, l.why ? { why: str(l.why, 240) } : {}, l.desc ? { desc: str(l.desc, 800) } : {}, l.text ? { text: str(l.text, 8000) } : {}, TEXT_KINDS.includes(l.tk) ? { tk: l.tk } : {})),
       rels: (Array.isArray(r.rels) ? r.rels : []).filter((x) => x && x.to && str(x.label).trim()).map((x) => ({ to: String(x.to), label: str(x.label, MAX_LABEL).trim() })),
       meta: {
         status: STATUSES.includes(meta.status) ? meta.status : 'idea',
@@ -231,26 +233,30 @@
   /* ---------- search ---------- */
   const STOP = new Set('the and for with that this from what how are you your about into over using use used have has had not but can will its their than then them they when where which who why was were been being also more most some such only other any all'.split(' '));
   const tokens = (q) => String(q || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  /** Search titles, notes, tags and link labels. Every query word must appear (AND). Title hits rank above note hits. */
+  /** Search titles, notes, tags, link labels and the description/transcript saved with each link. Every query word must appear (AND). Title hits rank above note hits. */
   function search(items, q, opts = {}) {
     const words = tokens(q); if (!words.length) return [];
     const out = [];
     for (const it of items) {
       const title = it.title.toLowerCase(), notes = it.notes.toLowerCase();
       const tags = it.meta.tags.join(' ').toLowerCase(), links = it.links.map((l) => l.label).join(' ').toLowerCase();
-      let score = 0, titleHit = false, noteHit = false, ok = true;
+      const vtxt = it.links.map((l) => ((l.desc || '') + ' ' + (l.text || ''))).join(' \n ').toLowerCase();
+      let score = 0, titleHit = false, noteHit = false, videoHit = false, ok = true;
       for (const w of words) {
-        const inT = title.includes(w), inN = notes.includes(w), inX = tags.includes(w) || links.includes(w);
-        if (!inT && !inN && !inX) { ok = false; break; }
+        const inT = title.includes(w), inN = notes.includes(w), inX = tags.includes(w) || links.includes(w), inV = !!vtxt && vtxt.includes(w);
+        if (!inT && !inN && !inX && !inV) { ok = false; break; }
         if (inT) { score += title === w ? 12 : title.startsWith(w) ? 8 : 6; titleHit = true; }
         if (inN) { score += 2; noteHit = true; }
         if (inX) score += 1;
+        if (inV) { score += 1; videoHit = true; }
       }
       if (!ok) continue;
       if (it.meta.pinned) score += 0.5;
       let snippet = '';
       if (noteHit) { const i = Math.max(0, notes.indexOf(words.find((w) => notes.includes(w)))); snippet = (i > 40 ? '…' : '') + it.notes.slice(Math.max(0, i - 40), i + 100).replace(/\s+/g, ' '); }
-      out.push({ id: it.id, score, titleHit, noteHit, snippet });
+      const vOnly = videoHit ? words.find((x) => !title.includes(x) && !notes.includes(x) && vtxt.includes(x)) : null; // a word that only the video says
+      if ((!snippet || vOnly) && videoHit) for (const l of it.links) { const t = ((l.desc || '') + ' ' + (l.text || '')), lo = t.toLowerCase(), w = vOnly || words.find((x) => lo.includes(x)); if (!w || !lo.includes(w)) continue; const i = lo.indexOf(w); snippet = '🎬 ' + (l.label || 'video') + ': ' + (i > 40 ? '…' : '') + t.slice(Math.max(0, i - 40), i + 100).replace(/\s+/g, ' '); break; }
+      out.push({ id: it.id, score, titleHit, noteHit, videoHit, snippet });
     }
     out.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
     return opts.limit ? out.slice(0, opts.limit) : out;

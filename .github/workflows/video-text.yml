@@ -1,0 +1,49 @@
+# Saves each YouTube link's description + captions on its Atlas item so the Atlas search, meaning search, tiles and Jarvis can find what a video says.
+# Text comes from YouTube itself (never written by a model). Videos with no captions keep their description, or are marked "none" and not retried.
+# Triggers: Atlas > ⋯ > Fetch video descriptions & transcripts, Jarvis (atlas_video_text), after every "Atlas research" run, daily, or Actions > Run workflow.
+# Secrets: SUPABASE_URL, SUPABASE_SERVICE_KEY (LG_USER_ID only if several users). No Claude needed.
+name: Video text
+
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: how many videos to read this run (1-60)
+        required: false
+        default: '25'
+  workflow_run:
+    workflows: ["Atlas research"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-text
+  cancel-in-progress: false
+
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      LG_USER_ID: ${{ secrets.LG_USER_ID }}
+      LIMIT: ${{ inputs.limit || '25' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install yt-dlp (reads captions YouTube hides from plain requests)
+        run: python3 -m pip install --user --quiet yt-dlp || echo "::warning::yt-dlp could not be installed; only descriptions will be saved"
+      - name: Save descriptions and captions
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then echo "::notice::Supabase secrets are not set; nothing to do."; exit 0; fi
+          if ! echo "$LIMIT" | grep -Eq '^[0-9]{1,2}$'; then LIMIT=25; fi
+          export PATH="$HOME/.local/bin:$PATH"
+          node scripts/atlas-attach.mjs enrich "$LIMIT" | tee "$RUNNER_TEMP/enrich.json"
+          echo "### Video text" >> "$GITHUB_STEP_SUMMARY"; cat "$RUNNER_TEMP/enrich.json" >> "$GITHUB_STEP_SUMMARY"

@@ -56,7 +56,7 @@
   }
   function cosine(a, b) { let s = 0, na = 0, nb = 0; const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) { s += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return na && nb ? s / Math.sqrt(na * nb) : 0; }
   /** Text that represents an Atlas item for embedding (bounded). */
-  function itemText(it) { const m = it.meta || {}; return [it.title, (m.tags || []).join(' '), String(it.notes || '').slice(0, 600), (it.links || []).map((l) => l.label).filter(Boolean).join('; ').slice(0, 200)].filter(Boolean).join('. '); }
+  function itemText(it) { const m = it.meta || {}; return [it.title, (m.tags || []).join(' '), String(it.notes || '').slice(0, 600), (it.links || []).map((l) => l.label).filter(Boolean).join('; ').slice(0, 200), (it.links || []).map((l) => [l.desc, String(l.text || '').slice(0, 300)].filter(Boolean).join(' ')).filter(Boolean).join('. ').slice(0, 700)].filter(Boolean).join('. '); }
   /** Stable short hash (FNV-1a) used as the vector cache key. */
   function hashText(s) { let h = 0x811c9dc5; s = MODEL + '|' + s; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36) + s.length.toString(36); }
 

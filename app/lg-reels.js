@@ -146,7 +146,8 @@
       const a = api(); if (!a) return K.toast('The Atlas is not ready yet — open the Atlas tab once and try again.');
       const p = plan(); const flat = (it) => { const f = { ...it }; if (f.extra) { Object.assign(f, f.extra); delete f.extra; } return f; };
       for (const it of p.create) a.create(flat(it)); for (const x of p.patch) a.edit(x.id, { rels: x.rels });
-      /* no refresh(): Atlas writes are queued, a refresh now would reload the list before they land */ K.patch('instagram', id, { kbId: p.id, kbAt: K.nowIso(), updated: K.nowIso() }); K.toast('Added to your knowledge base' + (p.matched.length ? ' and linked after ' + p.matched.length + ' prerequisite(s).' : '.')); draw();
+      /* no refresh(): Atlas writes are queued, a refresh now would reload the list before they land */ K.patch('instagram', id, { kbId: p.id, kbAt: K.nowIso(), updated: K.nowIso() }); const yt = p.links.some((l) => window.LGKCore.linkKind(l.url).kind === 'youtube'); let note = ''; try { if (yt && window.LG && window.LG.GH && window.LG.GH.hasToken()) { window.LG.GH.runWorkflow('video-text.yml', {}); note = ' Fetching the videos\' text too.'; } } catch (e) { /* optional */ }
+      K.toast('Added to your knowledge base' + (p.matched.length ? ' and linked after ' + p.matched.length + ' prerequisite(s).' : '.') + note); draw();
     }
     draw();
   }

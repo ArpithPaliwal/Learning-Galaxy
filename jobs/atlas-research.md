@@ -19,6 +19,7 @@ resources for Atlas items and attach them, using the safe helper `node scripts/a
    - 1–2 written resources: official documentation, a seminal paper (arXiv), a respected blog or a free book chapter.
    - For system design / DSA items prefer: well-known free courses, engineering blogs, NeetCode/other widely trusted walkthroughs, and the
      original papers for named systems.
+   Do NOT copy or summarise video transcripts or descriptions yourself: a separate step saves each video's real description and captions from YouTube after this run. Your `why` line is only your reason for picking it.
 3. Write the resources to a temp file as JSON and attach them:
    ```
    F=$(mktemp); cat > "$F" <<'EOF'
