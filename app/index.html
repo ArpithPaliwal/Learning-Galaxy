@@ -19,7 +19,9 @@
 <script src="vendor/3d-force-graph.min.js" defer></script>
 <script src="lg-brain.js" defer></script>
 <script src="lg-knowledge-core.js"></script>
+<script src="lg-reels-core.js"></script>
 <script src="lg-knowledge.js" defer></script>
+<script src="lg-reels.js" defer></script>
 <script src="lg-semantic-core.js"></script>
 <script src="lg-semantic.js" defer></script>
 <script src="lg-close.js" defer></script>
@@ -833,7 +835,7 @@ details.acc{border-radius:16px;border-color:rgb(var(--c-acc) / .14);background:r
           <button data-sub="paths">Paths &amp; kits</button>
           <button data-sub="videos">Videos</button>
           <button data-sub="buckets">My Buckets</button>
-          <button data-sub="instagram">Instagram Links</button>
+          <button data-sub="instagram">Reels &amp; Clips</button>
           <button data-sub="ig-research">Instagram Research</button>
           <button data-sub="research">Research</button>
           <button data-sub="dsa">DSA</button>
@@ -1403,8 +1405,9 @@ function curationCard(item, ig){
   const u=safeUrl(item.url), sources=curationResources(item.resources), kind=(ig||item.kind==='Video'||item.videoId||ytId(u))?'video':'resource';
   return `<article class="card" style="margin-bottom:10px">${u?resourceThumbnail(u,item.videoId,item.title,kind):''}<div class="sec-h"><h3>${u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(item.title)}</a>`:esc(item.title)}</h3><div class="row" style="gap:5px"><span class="pill">${esc(item.kind||'Other')}</span>${ig&&item.aiKind?`<span class="pill">AI: ${esc(item.aiKind)}</span>`:''}</div></div>
     ${ig&&item.aiKindReason?`<p class="faint" style="font-size:12.5px;margin:4px 0">AI classification: ${esc(item.aiKindReason)}</p>`:''}${item.notes?`<p class="muted" style="font-size:13.5px;margin:4px 0">${esc(item.notes)}</p>`:''}${ig&&item.caption?`<details style="margin:7px 0"><summary class="faint">Caption / transcript</summary><p class="muted" style="font-size:13px;white-space:pre-wrap;margin-top:6px">${esc(item.caption)}</p></details>`:''}
+    ${ig&&item.result?`<p class="muted" style="font-size:13px;margin:6px 0"><b>${esc(item.result.title||'Researched')}</b> · ${esc(item.result.category||'')}${item.result.hashtags&&item.result.hashtags.length?' · '+item.result.hashtags.map(h=>'#'+esc(h)).join(' '):''}<br>${esc((item.result.summary||'').slice(0,200))}</p>`:''}
     ${sources?`<div class="faint" style="font-size:12.5px;margin-top:8px"><b>Resources:</b> ${sources}</div>`:''}
-    <div class="row" style="justify-content:flex-end;margin-top:10px">${u?saveResourceButton(item.title,u,kind,item.videoId):''}<button class="btn small ghost" ${ig?'data-ig-research':'data-bucket-edit'}="${esc(item.id)}">${ig?'Research this Reel':'Edit'}</button>${ig?`<button class="btn small ghost" data-ig-edit="${esc(item.id)}">Edit</button>`:''}<button class="btn small ghost" ${ig?'data-ig-delete':'data-bucket-delete'}="${esc(item.id)}">Delete</button></div></article>`;
+    <div class="row" style="justify-content:flex-end;margin-top:10px">${u?saveResourceButton(item.title,u,kind,item.videoId):''}${ig?`<button class="btn small primary" data-ig-lab="${esc(item.id)}">${item.kbId?'✓ In knowledge base':item.result?'Review result':'🔎 Research…'}</button>`:''}<button class="btn small ghost" ${ig?'data-ig-research':'data-bucket-edit'}="${esc(item.id)}">${ig?'Queue for Claude':'Edit'}</button>${ig?`<button class="btn small ghost" data-ig-edit="${esc(item.id)}">Edit</button>`:''}<button class="btn small ghost" ${ig?'data-ig-delete':'data-bucket-delete'}="${esc(item.id)}">Delete</button></div></article>`;
 }
 function renderManualBuckets(el){
   const items=[...C('buckets').values()].sort((a,b)=>String(b.updated||b.created||'').localeCompare(String(a.updated||a.created||'')));
@@ -1415,7 +1418,7 @@ function renderManualBuckets(el){
   $('[data-bucket-add]').onclick=()=>openCurationEditor('bucket'); $('#bucketSearch').oninput=draw; $('#bucketFilter').onchange=draw; draw();
 }
 function instagramResearchNote(item){
-  return [`Instagram Reel URL: ${item.url}`,`User classification: ${item.kind||'Other'}`,item.caption?`User-provided caption / transcript:\n${item.caption}`:'',item.notes?`User context / research question:\n${item.notes}`:'',(item.resources||[]).length?`Additional resources supplied by the user:\n${item.resources.map(x=>`- ${x.label}: ${x.url}`).join('\n')}`:'','Use the supplied Reel context and links as leads. Verify claims using accessible primary sources; clearly separate Reel claims from independently verified facts and cite each source URL. Do not claim to have watched inaccessible/private Reel content.'].filter(Boolean).join('\n\n');
+  return [`Instagram Reel URL: ${item.url}`,`User classification: ${item.kind||'Other'}`,item.caption?`User-provided caption / transcript:\n${item.caption}`:'',item.notes?`User context / research question:\n${item.notes}`:'',(item.resources||[]).length?`Additional resources supplied by the user:\n${item.resources.map(x=>`- ${x.label}: ${x.url}`).join('\n')}`:'',item.instructions?`My instructions for this research:\n${item.instructions}`:'',window.LGReels?`Also return the result as ONE JSON object and patch it onto instagram/${item.id} as the field "result" (and set "resultEngine":"claude", "resultAt": now). Shape:\n${window.LGReels.formatText()}`:'','Use the supplied Reel context and links as leads. Verify claims using accessible primary sources; clearly separate Reel claims from independently verified facts and cite each source URL. Do not claim to have watched inaccessible/private Reel content.'].filter(Boolean).join('\n\n');
 }
 async function queueInstagramResearch(item){
   if(!item){toast('Instagram Reel not found.');return;}
@@ -1426,10 +1429,11 @@ async function queueInstagramResearch(item){
 }
 function renderInstagram(el){
   const items=[...C('instagram').values()].sort((a,b)=>String(b.updated||b.created||'').localeCompare(String(a.updated||a.created||'')));
-  el.innerHTML=`<div class="card" style="margin-bottom:14px"><div class="sec-h"><div><h3>Instagram Links</h3><p class="faint" style="font-size:13px;margin-top:5px">Save Reels/posts separately from My Buckets, classify what each is about, and attach related sources. Instagram may block automated access: paste the caption/transcript or your notes for accurate research. No login scraping.</p></div><button class="btn primary" data-ig-add>＋ Add Reel</button></div><span class="faint" style="font-size:12px">${items.length} saved links</span></div><div id="igCards"></div>`;
+  el.innerHTML=`<div class="card" style="margin-bottom:14px"><div class="sec-h"><div><h3>Reels &amp; Clips</h3><p class="faint" style="font-size:13px;margin-top:5px">Share a Reel to Galaxy (phone share sheet) or add it here. Press Research…: edit the instructions, run it now on your AI or queue Claude, then add the result to your knowledge base. Instagram blocks automated access, so paste the caption/transcript for accurate research. No login scraping.</p></div><button class="btn primary" data-ig-add>＋ Add Reel</button></div><span class="faint" style="font-size:12px">${items.length} saved links</span></div><div id="igCards"></div>`;
   $('#igCards').innerHTML=items.map(x=>curationCard(x,true)).join('')||'<div class="empty">No Instagram links yet. Add a Reel URL, then include its caption or resources when available.</div>';
   $('[data-ig-add]').onclick=()=>openCurationEditor('instagram');
   $$('#igCards [data-ig-edit]').forEach(b=>b.onclick=()=>openCurationEditor('instagram',C('instagram').get(b.dataset.igEdit)));
+  $$('#igCards [data-ig-lab]').forEach(b=>b.onclick=()=>window.LGReelsUI?window.LGReelsUI.openResearch(b.dataset.igLab):toast('Reels tools are still loading — try again in a second.'));
   $$('#igCards [data-ig-research]').forEach(b=>b.onclick=()=>queueInstagramResearch(C('instagram').get(b.dataset.igResearch)));
   $$('#igCards [data-ig-delete]').forEach(b=>b.onclick=()=>{const x=C('instagram').get(b.dataset.igDelete);if(x)confirmBox(`Delete “${esc(x.title)}” from Instagram Links? Any existing research dossier will remain in Instagram Research.`,'Delete',()=>del('instagram',x.id));});
 }
@@ -2626,7 +2630,7 @@ document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.ke
 /* ============ boot ============ */
 window.LGApp = { openTopic: (id) => openTopic(id), setTab: (t) => setTab(t) };
 // the Brain (lg-brain.js, deferred) reaches the app only through this object
-window.LGCore = { S, C, SM, put, patch, del, render, renderers, toast, md, esc, slug, rid, today, addDays, nowIso, LS, safeUrl, catOf, subjColor, openModal, closeModal, confirmBox, recordDone, teachBack, startBattle, focusPicker, createCourse, openJarvis, jarvisAsk, fireBot, setTab, aiName };
+window.LGCore = { S, C, SM, put, patch, del, render, renderers, toast, md, esc, slug, rid, today, addDays, nowIso, LS, safeUrl, catOf, subjColor, openModal, closeModal, confirmBox, recordDone, teachBack, startBattle, focusPicker, createCourse, openJarvis, jarvisAsk, fireBot, setTab, aiName, queueInstagramResearch };
 setTab(['today','galaxy','radar','courses','library','atlas'].includes(S.tab) ? S.tab : 'today');
 connect().then(() => { wireDict(); render(); });
 setInterval(() => { if (S.day < today() && S.tab === 'today') { S.day = today(); } render(); }, 60000);

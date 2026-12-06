@@ -1,0 +1,192 @@
+/* Learning Galaxy — Reels & Clips research lab, share-in from the phone, and the knowledge-graph course (UI).
+ * Pure logic lives in lg-reels-core.js (window.LGReels). This file only draws and wires: it reaches the app through
+ * window.LGCore and the Atlas through window.LGAtlas.api. */
+(function () {
+  'use strict';
+  const K = window.LGCore, R = window.LGReels; if (!K || !R) return;
+  const $ = (s, r = document) => r.querySelector(s), esc = K.esc;
+  const AT = () => window.LGAtlas, api = () => (AT() && AT().api) || null;
+  const TPL = 'reelInstructions', TAGS = 'courseTags';
+  const tpl = () => { const v = K.LS.get(TPL, ''); return typeof v === 'string' && v.trim() ? v : R.DEFAULT_INSTRUCTIONS; };
+  const canon = (u) => String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').replace('//m.', '//www.').replace('/reels/', '/reel/').toLowerCase();
+
+  const css = document.createElement('style');
+  css.textContent = `
+.rl label.l{display:block;font-size:12px;color:var(--fg-3,#8d95b5);margin:10px 0 4px;text-transform:uppercase;letter-spacing:.05em}
+.rl textarea,.rl input[type=text],.rl select{width:100%}
+.rl .rl-prev{margin:8px 0}.rl .rl-prev iframe{width:100%;height:520px;border:0;border-radius:10px;background:#000;display:block;margin-top:8px}
+.rl details{margin:10px 0;border:1px solid var(--line,#2c3350);border-radius:10px;padding:8px 10px}.rl summary{cursor:pointer;font-weight:600}
+.rl pre{white-space:pre-wrap;font-size:11.5px;color:var(--fg-3,#8d95b5);max-height:200px;overflow:auto}
+.rl .rl-eng{display:grid;gap:6px;margin:10px 0}.rl .rl-eng label{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;cursor:pointer}
+.rl .rl-warn{font-size:12.5px;background:#3a2f12;border:1px solid #7a6020;color:#ffe3a0;border-radius:10px;padding:8px 10px;margin:8px 0}
+.rl .rl-ok{font-size:12.5px;background:#10301f;border:1px solid #2a7a4a;color:#bff0d3;border-radius:10px;padding:8px 10px;margin:8px 0}
+.rl .rl-box{border:1px solid var(--line,#2c3350);border-radius:12px;padding:10px 12px;margin:10px 0}
+.rl .rl-box h4{margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--fg-3,#8d95b5)}
+.rl ul{margin:4px 0 0 18px;padding:0}.rl li{margin:3px 0}
+.rl .rl-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(max-width:560px){.rl .rl-grid{grid-template-columns:1fr}}
+.rl .rl-res{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:5px 0}.rl .rl-res a{word-break:break-all}
+.rl .rl-tag{display:inline-block;padding:1px 8px;border-radius:999px;background:#26305a;color:#cfd8ff;font-size:12px;margin:0 4px 4px 0}
+.lgc{position:fixed;inset:0;z-index:260;display:flex;flex-direction:column;background:#0d1224;color:#e8ecff;font:14px/1.45 var(--f-body,system-ui,sans-serif)}
+.lgc-bar{display:flex;gap:8px;align-items:center;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid #263055;background:#121936}
+.lgc-bar h2{margin:0;font-size:17px;flex:1;min-width:0}.lgc-bar small{display:block;font-weight:400;font-size:12px;color:#9aa5d6}
+.lgc-btn{height:38px;min-width:38px;padding:0 12px;border-radius:10px;border:1px solid #3a4375;background:#1a2147;color:#dfe6ff;font:inherit;cursor:pointer}
+.lgc-btn:hover{border-color:#7c9cff}.lgc-x{background:#3a2230;border-color:#7a3b52;color:#ffd5de;font-size:18px;min-width:44px}
+.lgc-chips{padding:8px 12px;border-bottom:1px solid #263055;display:grid;gap:6px;background:#0f1530}
+.lgc-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.lgc-row>b{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#8d95b5;min-width:64px}
+.lgc-chip{border:1px solid #38427a;background:#171e42;color:#cdd6ff;border-radius:999px;padding:3px 10px;font:inherit;font-size:13px;cursor:pointer}
+.lgc-chip small{opacity:.65;margin-left:4px}.lgc-chip.on{background:#4156c9;border-color:#8ea4ff;color:#fff}.lgc-chip.from{border-style:dashed}
+.lgc-body{flex:1;min-height:0;overflow:auto;padding:10px 12px 40px}
+.lgc-l{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid #263055;border-radius:12px;margin-bottom:8px;background:#121936}
+.lgc-n{flex:none;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;color:#0b1020}
+.lgc-m{flex:1;min-width:0}.lgc-t{background:none;border:0;color:#fff;font:inherit;font-weight:600;font-size:15px;text-align:left;padding:0;cursor:pointer}.lgc-t:hover{text-decoration:underline}
+.lgc-s{font-size:12.5px;color:#9aa5d6;margin-top:2px}.lgc-tg{margin-top:5px;display:flex;gap:5px;flex-wrap:wrap}.lgc-tg span{font-size:12px;color:#aab6ec;background:#1d2552;border-radius:999px;padding:1px 8px}
+.lgc-tg span.from{background:#4a2f6b;color:#f0dcff}.lgc-tg span.lv{background:#1f4a47;color:#c9fff4}
+.lgc-need{font-size:12px;color:#ffcf8a;margin-top:5px}.lgc-need i{font-style:normal;color:#8d95b5}
+.lgc-d{flex:none}.lgc-d.done{background:#1c5a3b;border-color:#3dc787}
+.lgc-empty{text-align:center;color:#9aa5d6;padding:40px 10px}
+@media(max-width:600px){.lgc-row>b{min-width:100%}.lgc-bar .lgc-hide{display:none}}`;
+  document.head.appendChild(css);
+
+  /* ---------------------------------------------------------------- saving a reel (share sheet, Jarvis, button) */
+  async function saveReel(s, opts = {}) {
+    const ex = [...K.C('instagram').values()].find((x) => canon(x.url) === canon(s.url)); if (ex) return { id: ex.id, existing: true };
+    const id = `ig-${K.slug(s.title)}-${K.rid()}`;
+    await K.put('instagram', id, { title: s.title, url: s.url, kind: 'Other', notes: '', caption: s.caption || '', resources: [], source: 'instagram', shared: !!opts.shared, created: K.nowIso(), updated: K.nowIso() });
+    return { id, existing: false };
+  }
+  async function handleShare() {
+    const q = new URLSearchParams(location.search); if (!(q.has('url') || q.has('text') || q.has('title'))) return;
+    const s = R.shareToReel({ title: q.get('title'), text: q.get('text'), url: q.get('url') });
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* ignore */ }
+    if (!s) { K.toast('That share did not contain an Instagram Reel link.'); return; }
+    const r = await saveReel(s, { shared: true }); K.S.sub = 'instagram'; K.LS.set('sub', 'instagram'); K.setTab('library'); K.render();
+    K.toast(r.existing ? 'That Reel is already saved — opening it.' : 'Reel saved to Reels & Clips.'); setTimeout(() => openResearch(r.id), 600);
+  }
+
+  /* ---------------------------------------------------------------- research lab */
+  function openResearch(id) {
+    const ig = K.C('instagram').get(id); if (!ig) return K.toast('Reel not found.');
+    const tax = () => (AT() && AT().tax) || window.LGKCore.taxonomy(null);
+    const emb = window.LGKCore.linkKind(ig.url).embed;
+    K.openModal(`<div class="rl"><h3>🔎 Research this Reel</h3>
+      <div class="rl-prev"><button class="btn small" id="rlPlay">▶ Show the original Reel</button> <a href="${esc(ig.url)}" target="_blank" rel="noopener noreferrer">open on Instagram ↗</a><div id="rlEmb"></div></div>
+      <div id="rlForm">
+        <label class="l">Title</label><input class="inp" type="text" id="rlTitle" value="${esc(ig.title || '')}">
+        <label class="l">What was said (paste the caption or transcript)</label><textarea class="inp" id="rlCap" rows="4" placeholder="The more of what the Reel actually says you paste, the better the result.">${esc(ig.caption || '')}</textarea>
+        <label class="l">What I want from it</label><textarea class="inp" id="rlNotes" rows="2" placeholder="e.g. explain it simply and tell me what to learn first">${esc(ig.notes || '')}</textarea>
+        <details ${ig.result ? '' : 'open'}><summary>Instructions — prefilled, edit anything</summary>
+          <textarea class="inp" id="rlIns" rows="8">${esc(ig.instructions || tpl())}</textarea>
+          <div class="row" style="margin-top:6px"><button class="btn small ghost" id="rlReset">Reset to the original</button><button class="btn small ghost" id="rlSave">Save as my default</button></div>
+          <details><summary>The answer format (fixed, so it fits the knowledge base)</summary><pre>${esc(R.formatText(tax()))}</pre></details></details>
+        <div class="rl-eng"><label><input type="radio" name="rlEng" value="app" checked><span><b>Now</b> — ${esc(K.aiName())}, using your AI key. Answers in seconds. Works from the caption/notes you gave; it cannot watch the Reel.</span></label>
+          <label><input type="radio" name="rlEng" value="claude"><span><b>Claude Code</b> — queued on GitHub, can search the web and check sources. Takes a few minutes to hours; the result appears here.</span></label></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Close</button><button class="btn primary" id="rlRun">Research</button></div></div>
+      <div id="rlOut"></div></div>`, () => {
+      const out = $('#rlOut'), form = $('#rlForm');
+      $('#rlPlay').onclick = () => { if (!emb) { K.toast('No preview is available for this link.'); return; } $('#rlEmb').innerHTML = `<iframe src="${esc(emb)}" allow="encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`; $('#rlPlay').hidden = true; };
+      $('#rlReset').onclick = () => { $('#rlIns').value = R.DEFAULT_INSTRUCTIONS; };
+      $('#rlSave').onclick = () => { K.LS.set(TPL, $('#rlIns').value.trim()); K.toast('Saved as your default instructions.'); };
+      const fields = () => ({ title: $('#rlTitle').value.trim(), caption: $('#rlCap').value.trim(), notes: $('#rlNotes').value.trim(), instructions: $('#rlIns').value.trim() });
+      $('#rlRun').onclick = async () => {
+        const f = fields(), eng = (document.querySelector('input[name=rlEng]:checked') || {}).value || 'app', btn = $('#rlRun');
+        await K.patch('instagram', id, { ...f, updated: K.nowIso() });
+        if (eng === 'claude') { K.closeModal(); await K.queueInstagramResearch(K.C('instagram').get(id)); return; }
+        btn.disabled = true; btn.textContent = 'Researching…'; out.innerHTML = '<p class="faint">Asking ' + esc(K.aiName()) + '…</p>';
+        try {
+          const msgs = R.researchMessages({ reel: { ...ig, ...f }, instructions: f.instructions, taxonomy: tax() }); let res;
+          K.S.feat = 'Reel research';
+          try { res = await K.S.sample(msgs, { modelTier: 'default', json: true, temperature: 0.2, maxTokens: 1800, cache: false }); } catch (e1) { K.S.feat = 'Reel research'; res = await K.S.sample(msgs, { modelTier: 'default', temperature: 0.2, maxTokens: 1800, cache: false }); }
+          const p = R.parseResearch(res && res.text, { taxonomy: tax() });
+          if (!p.ok) { out.innerHTML = `<div class="rl-warn">The AI did not answer in the expected format (${esc(p.problems.join(' '))}). Try again, or pick a stronger model in ⚡ App → AI brain.</div><details><summary>What it said</summary><pre>${esc(String((res && res.text) || '').slice(0, 3000))}</pre></details>`; }
+          else { await K.patch('instagram', id, { result: { ...p.result, engine: 'app' }, resultEngine: 'app', resultAt: K.nowIso(), updated: K.nowIso() }); showResult(id, out, form); }
+        } catch (e) { out.innerHTML = `<div class="rl-warn">Could not research: ${esc((e && (e.message || e.text)) || 'the AI did not answer')}. Check ⚡ App → AI brain, or choose Claude Code.</div>`; }
+        btn.disabled = false; btn.textContent = 'Research again';
+      };
+      if (ig.result) showResult(id, out, form);
+    });
+  }
+
+  /* what came back: editable category / subcategory / level / hashtags / links, then "Add to knowledge base" */
+  function showResult(id, out, form) {
+    const ig = K.C('instagram').get(id), r = ig && ig.result; if (!r) return; if (form) form.querySelector('details') && (form.querySelector('details').open = false);
+    const tax = (AT() && AT().tax) || window.LGKCore.taxonomy(null), st = { category: r.category, subcategory: r.subcategory, level: r.level, hashtags: (r.hashtags || []).join(', '), keep: (r.resources || []).map(() => true), title: r.title || ig.title };
+    const kbItem = () => ((AT() && AT().items) || []).find((i) => i.id === R.safeId('k-reel-', id));
+    const subsOf = (cid) => (tax.cats.find((c) => c.id === cid) || { subs: [] }).subs;
+    const plan = () => R.toAtlasPlan({ id, url: ig.url, title: ig.title }, { ...r, engine: ig.resultEngine || r.engine }, (AT() && AT().items) || [], { edits: edits() });
+    const edits = () => ({ title: st.title, category: st.category, subcategory: st.subcategory, level: st.level, hashtags: st.hashtags.split(/[\s,]+/).map(R.tagOf).filter((t) => t.length >= 2).slice(0, 8), resources: (r.resources || []).map((x, i) => ({ ...x, keep: st.keep[i] })) });
+    const draw = () => {
+      const added = kbItem(), p = plan(), claude = (ig.resultEngine || r.engine) === 'claude';
+      out.innerHTML = `<hr style="border:0;border-top:1px solid var(--line,#2c3350);margin:14px 0">
+        <h3 style="margin:0 0 6px">Result</h3>
+        ${claude ? '<div class="rl-ok">Researched by Claude Code with web access. Reel claims and verified facts are separated in the notes.</div>' : '<div class="rl-warn">Researched by your AI from the caption/notes you gave — it did <b>not</b> watch the Reel. Links below are AI suggestions that were not opened: check them before relying on them.</div>'}
+        <div class="rl-box"><h4>Summary</h4><div>${esc(r.summary || '—')}</div><div class="faint" style="font-size:12px;margin-top:6px">Confidence: ${esc(r.confidence || 'low')}${r.accessNote ? ' · ' + esc(r.accessNote) : ''}</div></div>
+        ${r.said && r.said.length ? `<div class="rl-box"><h4>What the Reel said</h4><ul>${r.said.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '<div class="rl-box"><h4>What the Reel said</h4><span class="faint">Nothing was supplied. Paste the caption/transcript above and research again.</span></div>'}
+        <div class="rl-box"><h4>Key takeaways</h4><ul>${(r.takeaways || []).map((x) => `<li>${esc(x)}</li>`).join('') || '<li class="faint">—</li>'}</ul>${r.nextSteps && r.nextSteps.length ? `<h4 style="margin-top:10px">Next steps</h4><ul>${r.nextSteps.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.prerequisites && r.prerequisites.length ? `<h4 style="margin-top:10px">Learn first</h4><ul>${r.prerequisites.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>
+        <div class="rl-box"><h4>Resources</h4>${(r.resources || []).length ? r.resources.map((x, i) => `<label class="rl-res"><input type="checkbox" data-k="${i}" ${st.keep[i] ? 'checked' : ''}><span><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.label)}</a>${x.why ? `<br><span class="faint">${esc(x.why)}</span>` : ''}</span></label>`).join('') : '<span class="faint">No resources suggested.</span>'}</div>
+        <div class="rl-box"><h4>Where it goes in your knowledge base</h4>
+          <label class="l">Title</label><input class="inp" type="text" id="rsTitle" value="${esc(st.title)}">
+          <div class="rl-grid"><div><label class="l">Category</label><select class="inp" id="rsCat">${tax.cats.map((c) => `<option value="${esc(c.id)}" ${c.id === st.category ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+          <div><label class="l">Subcategory</label><select class="inp" id="rsSub"><option value="">(general)</option>${subsOf(st.category).map((s) => `<option value="${esc(s.id)}" ${s.id === st.subcategory ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+          <div><label class="l">Level</label><select class="inp" id="rsLv"><option value="">(auto)</option>${R.LEVELS.map((l) => `<option ${l === st.level ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div><label class="l">Hashtags</label><input class="inp" type="text" id="rsTags" value="${esc(st.hashtags)}" placeholder="rag, agents"></div></div>
+          <div style="margin-top:8px">${p.tags.map((t) => `<span class="rl-tag">#${esc(t)}</span>`).join('')}</div>
+          ${p.matched.length ? `<div class="faint" style="font-size:12.5px;margin-top:6px">Will be linked as coming after: ${p.matched.map(esc).join(', ')} (so the course puts it in order).</div>` : '<div class="faint" style="font-size:12.5px;margin-top:6px">No existing item matched its prerequisites; you can link it in the Atlas later.</div>'}</div>
+        <div class="row" style="justify-content:flex-end">${added ? '<span class="rl-ok" style="margin:0;flex:1">✓ Already in your knowledge base.</span><button class="btn" id="rsTiles">Show on tiles</button><button class="btn primary" id="rsOpen">Open in Atlas</button>' : '<button class="btn primary" id="rsAdd">➕ Add to knowledge base</button>'}</div>`;
+      const bind = (sel, fn) => { const e = out.querySelector(sel); if (e) e.onchange = e.oninput = fn; };
+      bind('#rsTitle', (e) => { st.title = e.target.value; }); bind('#rsLv', (e) => { st.level = e.target.value; draw2(); }); bind('#rsTags', (e) => { st.hashtags = e.target.value; });
+      bind('#rsCat', (e) => { st.category = e.target.value; st.subcategory = ''; draw(); }); bind('#rsSub', (e) => { st.subcategory = e.target.value; draw2(); });
+      out.querySelectorAll('[data-k]').forEach((c) => { c.onchange = () => { st.keep[+c.dataset.k] = c.checked; }; });
+      const add = out.querySelector('#rsAdd'); if (add) add.onclick = () => commit();
+      const go = (fn) => { const pid = R.safeId('k-reel-', id); K.closeModal(); K.setTab('atlas'); setTimeout(() => fn(pid), 350); };
+      const op = out.querySelector('#rsOpen'); if (op) op.onclick = () => go((pid) => api().select(pid, true));
+      const ti = out.querySelector('#rsTiles'); if (ti) ti.onclick = () => go(() => api().openFull({ embed: false, about: st.title }));
+    };
+    const draw2 = () => { const t = out.querySelector('#rsTags'); const keep = t ? t.value : null; if (keep != null) st.hashtags = keep; const s = out.querySelector('#rsSub'); draw(); };
+    function commit() {
+      const a = api(); if (!a) return K.toast('The Atlas is not ready yet — open the Atlas tab once and try again.');
+      const p = plan(); const flat = (it) => { const f = { ...it }; if (f.extra) { Object.assign(f, f.extra); delete f.extra; } return f; };
+      for (const it of p.create) a.create(flat(it)); for (const x of p.patch) a.edit(x.id, { rels: x.rels });
+      /* no refresh(): Atlas writes are queued, a refresh now would reload the list before they land */ K.patch('instagram', id, { kbId: p.id, kbAt: K.nowIso(), updated: K.nowIso() }); K.toast('Added to your knowledge base' + (p.matched.length ? ' and linked after ' + p.matched.length + ' prerequisite(s).' : '.')); draw();
+    }
+    draw();
+  }
+
+  /* ---------------------------------------------------------------- the course */
+  let CV = null;
+  function openCourse(opts = {}) {
+    if (CV) { if (opts.tags) { CV.tags = opts.tags.map(R.tagOf); LS_set(); paint(); } return; }
+    let saved = []; try { saved = K.LS.get(TAGS, []) || []; } catch (e) { /* ignore */ }
+    CV = { tags: (opts.tags ? opts.tags.map(R.tagOf) : saved).filter(Boolean) };
+    const ov = document.createElement('div'); ov.className = 'lgc'; ov.id = 'lgCourse'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Course');
+    ov.innerHTML = '<div class="lgc-bar"><h2>🎓 My course<small id="lgcSub"></small></h2><button class="lgc-btn lgc-hide" id="lgcCopy" title="Copy the course as a Markdown outline">Copy outline</button><button class="lgc-btn lgc-x" id="lgCourseX" aria-label="Close" title="Close">✕</button></div><div class="lgc-chips" id="lgcChips"></div><div class="lgc-body" id="lgcBody"></div>';
+    document.body.append(ov); CV.ov = ov;
+    $('#lgCourseX', ov).onclick = closeCourse; $('#lgcCopy', ov).onclick = () => { const c = current(); try { navigator.clipboard.writeText(R.courseMarkdown(c)); K.toast('Course outline copied.'); } catch (e) { K.toast('Could not copy.'); } };
+    document.addEventListener('keydown', onKey, true); paint();
+  }
+  const onKey = (e) => { if (e.key === 'Escape' && CV) { e.stopPropagation(); closeCourse(); } };
+  function closeCourse() { if (!CV) return; document.removeEventListener('keydown', onKey, true); CV.ov.remove(); CV = null; }
+  const LS_set = () => { try { K.LS.set(TAGS, CV.tags); } catch (e) { /* ignore */ } };
+  const current = () => R.buildCourse((AT() && AT().items) || [], { tags: CV ? CV.tags : [], taxonomy: AT() && AT().tax });
+  let pt; function onGraph() { if (!CV) return; clearTimeout(pt); pt = setTimeout(paint, 150); }
+  function paint() {
+    if (!CV) return; const c = current(), ov = CV.ov, GL = { level: 'Level', topic: 'Topic', from: 'Where it came from', other: 'Other' };
+    $('#lgcSub', ov).textContent = `${c.lessons.length}${c.lessons.length !== c.total ? ' of ' + c.total : ''} lessons · in learning order · rebuilt from your knowledge graph whenever it changes${c.cycles ? ' · ' + c.cycles + ' circular link(s) found' : ''}`;
+    const rows = ['level', 'topic', 'from', 'other'].map((g) => { const ts = c.tags.filter((t) => t.group === g); return ts.length ? `<div class="lgc-row"><b>${GL[g]}</b>${ts.map((t) => `<button class="lgc-chip ${g === 'from' ? 'from' : ''} ${CV.tags.includes(t.tag) ? 'on' : ''}" data-t="${esc(t.tag)}">#${esc(t.tag)}<small>${t.count}</small></button>`).join('')}</div>` : ''; }).join('');
+    $('#lgcChips', ov).innerHTML = rows + (CV.tags.length ? '<div class="lgc-row"><button class="lgc-chip" id="lgcClear">✕ Clear filters</button><span class="faint" style="font-size:12px">Several tags in one row = any of them; across rows = all of them.</span></div>' : '');
+    ov.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { const t = b.dataset.t, i = CV.tags.indexOf(t); if (i < 0) CV.tags.push(t); else CV.tags.splice(i, 1); LS_set(); paint(); });
+    const cl = $('#lgcClear', ov); if (cl) cl.onclick = () => { CV.tags = []; LS_set(); paint(); };
+    const body = $('#lgcBody', ov), keepScroll = body.scrollTop;
+    body.innerHTML = c.lessons.length ? c.lessons.map((l) => `<div class="lgc-l"><div class="lgc-n" style="background:${esc(l.color || '#9AA3C7')}">${l.step}</div><div class="lgc-m"><button class="lgc-t" data-open="${esc(l.id)}">${esc(l.title)}</button>
+      <div class="lgc-s">${esc(l.cat)}${l.sub ? ' / ' + esc(l.sub) : ''}${l.hasVideo ? ' · 🎬 video' : ''}${l.notes ? ' · 📝 notes' : ''}${l.links ? ' · ' + l.links + ' link(s)' : ''}</div>
+      <div class="lgc-tg"><span class="lv">#${esc(l.level)}</span>${l.from.map((t) => `<span class="from">#${esc(t)}</span>`).join('')}${l.tags.filter((t) => t !== l.level && !l.from.includes(t)).slice(0, 6).map((t) => `<span>#${esc(t)}</span>`).join('')}</div>
+      ${l.needs.length ? `<div class="lgc-need"><i>learn first:</i> ${l.needs.map((n) => esc(n.title) + (n.inCourse ? '' : ' <i>(not in this filter)</i>')).join(' · ')}</div>` : ''}${l.cycle ? '<div class="lgc-need">⚠ part of a circular prerequisite</div>' : ''}</div>
+      <button class="lgc-btn lgc-d ${l.status === 'done' ? 'done' : ''}" data-done="${esc(l.id)}" title="${l.status === 'done' ? 'Done — tap to undo' : 'Mark as done'}">${l.status === 'done' ? '✓' : '○'}</button></div>`).join('')
+      : `<div class="lgc-empty">${c.total ? 'No lessons match these hashtags. Clear a filter.' : 'Nothing to learn yet. Add items to the Atlas, link them with “prerequisite for”, or add your Courses from the Atlas ⋯ menu.'}</div>`;
+    body.scrollTop = keepScroll;
+    body.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => { const id = b.dataset.open; closeCourse(); K.setTab('atlas'); setTimeout(() => api() && api().select(id, true), 350); });
+    body.querySelectorAll('[data-done]').forEach((b) => b.onclick = () => { const it = ((AT() && AT().items) || []).find((x) => x.id === b.dataset.done); if (!it || !api()) return; const done = it.meta.status === 'done'; api().edit(it.id, { meta: { ...it.meta, status: done ? 'active' : 'done', progress: done ? Math.min(it.meta.progress, 99) : 100 } }); paint(); });
+  }
+
+  window.LGReelsUI = { openResearch, openCourse, closeCourse, onGraph, saveReel, handleShare, course: (tags) => R.buildCourse((AT() && AT().items) || [], { tags: tags || [], taxonomy: AT() && AT().tax }) };
+  setTimeout(() => { handleShare().catch((e) => K.toast('Could not open the shared Reel: ' + (e && e.message))); }, 1500);
+})();

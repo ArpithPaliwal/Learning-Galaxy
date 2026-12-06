@@ -93,7 +93,9 @@ if (!(html.indexOf('rel="manifest"') > 0 && html.indexOf('rel="manifest"') < htm
     && sw.includes('/lg-knowledge-core.js') && sw.includes('/lg-knowledge.js') && bld.includes('lg-knowledge-core.js') && bld.includes('lg-knowledge.js')
     && html.includes("'atlas'].includes(S.tab)");
   { const ag = html.indexOf('src="lg-agent-core.js"') > 0 && html.indexOf('src="lg-agent-core.js"') < html.indexOf('src="lg-agent.js"') && html.includes('window.LGHost') && sw.includes('/lg-agent-core.js') && sw.includes('/lg-agent.js') && bld.includes('lg-agent-core.js') && bld.includes('lg-agent.js');
-    for (const f of ['lg-semantic-core.js', 'lg-semantic.js', 'lg-embed-worker.js', 'lg-close.js']) if (!sw.includes('/' + f) || !bld.includes(f) || (f !== 'lg-embed-worker.js' && !html.includes('src="' + f + '"'))) fail(f + ' must be in index.html (except the worker), sw.js and build.mjs');
+    for (const f of ['lg-semantic-core.js', 'lg-semantic.js', 'lg-embed-worker.js', 'lg-close.js', 'lg-reels-core.js', 'lg-reels.js']) if (!sw.includes('/' + f) || !bld.includes(f) || (f !== 'lg-embed-worker.js' && !html.includes('src="' + f + '"'))) fail(f + ' must be in index.html (except the worker), sw.js and build.mjs');
+    if (html.indexOf('src="lg-knowledge-core.js"') > html.indexOf('src="lg-reels-core.js"')) fail('lg-knowledge-core.js must load before lg-reels-core.js');
+    { const man = readFileSync('app/manifest.webmanifest', 'utf8'); if (!/"share_target"/.test(man) || !/"action"\s*:\s*"\/"/.test(man)) fail('manifest needs share_target so Reels can be shared into Galaxy'); else ok('Reels share target + course are wired'); }
     if (html.indexOf('src="lg-semantic-core.js"') > html.indexOf('src="lg-semantic.js"')) fail('lg-semantic-core.js must load before lg-semantic.js');
     if (!ag) fail('Agent: lg-agent-core.js + lg-agent.js (core first), window.LGHost, sw.js precache and build.mjs must all be wired'); else console.log('✓ Agent tools are wired'); }
   if (!wired) fail('Atlas: the knowledge collection, #v-atlas/#knHost, both lg-knowledge scripts (core first), the Atlas tab, sw.js precache and build.mjs must all be wired');

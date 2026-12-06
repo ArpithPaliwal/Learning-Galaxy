@@ -40,6 +40,7 @@ Do these in order, starting at step 0 (skip a step if there is nothing to do):
    the user's question, and resource URLs. Research those claims and links, prioritize accessible primary sources,
    cite the URLs you actually checked, and distinguish Reel claims from independently verified facts. Instagram may
    block access; never imply you watched a private or inaccessible Reel. Preserve its `source` and `igId` fields.
+   When `igId` is present AND the research `note` contains a JSON answer format, also patch `instagram/<igId>` with `result` = ONE JSON object in exactly that format (summary, said, takeaways, next_steps, prerequisites, resources with only URLs you actually opened, category, subcategory, level, kind, hashtags, confidence, access_note), plus `resultEngine: "claude"` and `resultAt` = now. Follow any `My instructions for this research` text in the note. Put what the Reel itself claims in `said`, never anything you did not see in the supplied caption/transcript. Never touch `kbId` (the user adds results to the knowledge base themselves).
    When `igId` is present, also patch `instagram/<igId>` with `aiKind` (one best-fit label from Tool, Tutorial,
    Workflow, Project, Paper / article, Course, Dataset, Prompt, Product, Inspiration, News, Idea, Other) and
    `aiKindReason` (one sentence tied to the supplied content or verified resources). Leave the user's `kind` untouched;
