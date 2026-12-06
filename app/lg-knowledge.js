@@ -591,7 +591,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
 
   /* ------------------------------------------------------------------ capture, export, Notion */
   function inbox() { let x = A.items.find((i) => i.meta.inbox); if (!x) x = create({ id: 'k-inbox', title: 'Inbox', type: 'note', notes: 'Quick-captured items land here. Triage them into the tree.', order: kids(null).length, meta: { status: 'active', tags: ['inbox'], inbox: true } }, { silent: true }); return x; }
-  function capture(text) { text = text.trim(); if (!text) return; const ib = inbox(); const us = Core.urlsIn(text); const only = us.length === 1 && text === us[0];
+  function capture(text) { text = text.trim(); if (!text) return; if (window.LGReelsUI && window.LGReelsUI.interceptCapture && window.LGReelsUI.interceptCapture(text)) return; const ib = inbox(); const us = Core.urlsIn(text); const only = us.length === 1 && text === us[0];
     const it = create({ title: only ? Core.linkKind(text).name + ' capture' : text.split('\n')[0].slice(0, 70), type: only ? 'resource' : 'note', parent: ib.id, order: kids(ib.id).length, notes: only ? '' : text, links: only ? [{ label: '', url: text }] : [], meta: { status: 'idea', tags: ['captured'] } });
     A.collapsed[ib.id] = false; if (only) pvFetch(text).then(() => { const t = PV[text] && PV[text].title; const cur = get(it.id); if (t && cur && cur.title.endsWith(' capture')) { edit(it.id, { title: t.slice(0, 300) }); drawAll(); } });
     drawAll(); toast('Captured to Inbox'); }

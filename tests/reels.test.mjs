@@ -131,3 +131,25 @@ test('course levels come from each lesson (words, then depth in the chain), not 
   const p = R.fromCourses({ c1: { title: 'LLM from scratch advanced', modules: [{ id: 'a', t: 'Tokens' }, { id: 'b', t: 'Attention' }, { id: 'c', t: 'Serving at scale' }] } }, []);
   const c = R.buildCourse(p.create); assert.deepEqual(c.lessons.map((l) => l.level), ['basics', 'intermediate', 'advanced']);
 });
+
+test('classifyPaste finds an Instagram or YouTube link inside anything pasted, and says when it is just the link', () => {
+  const ig = R.classifyPaste('look at this https://www.instagram.com/reel/DEf456_x/?igsh=abc great RAG tips');
+  assert.equal(ig.kind, 'instagram'); assert.equal(ig.url, 'https://www.instagram.com/reel/DEf456_x'); assert.equal(ig.id, 'DEf456_x'); assert.equal(ig.pure, true);
+  const yt = R.classifyPaste('https://youtu.be/zduSFxRajkE?si=xyz'); assert.deepEqual([yt.kind, yt.id, yt.url, yt.pure], ['youtube', 'zduSFxRajkE', 'https://www.youtube.com/watch?v=zduSFxRajkE', true]);
+  const pl = R.classifyPaste('https://www.youtube.com/playlist?list=PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi'); assert.deepEqual([pl.kind, pl.url], ['playlist', 'https://www.youtube.com/playlist?list=PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi']);
+  assert.equal(R.classifyPaste('https://www.youtube.com/watch?v=aircAruvnKk&list=PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi').kind, 'youtube', 'a video inside a playlist is the video');
+  assert.equal(R.classifyPaste('a long note ' + 'word '.repeat(80) + 'https://youtu.be/zduSFxRajkE').pure, false, 'a note that merely contains a link is not taken over');
+  assert.equal(R.classifyPaste('https://example.com/a'), null); assert.equal(R.classifyPaste('hello'), null); assert.equal(R.classifyPaste(''), null);
+});
+test('toVideoPlan: one item under "Saved videos", stable id, no duplicates, notices a video already attached elsewhere', () => {
+  const p = R.classifyPaste('https://youtu.be/zduSFxRajkE');
+  const a = R.toVideoPlan(p, { title: "Let's build the GPT Tokenizer", author: 'Andrej Karpathy' }, [], { now: 5 });
+  assert.deepEqual(a.create.map((i) => i.id), ['k-videos', 'k-yt-zduSFxRajkE']); const it = a.create[1];
+  assert.equal(it.type, 'resource'); assert.equal(it.parent, 'k-videos'); assert.equal(it.links[0].url, 'https://www.youtube.com/watch?v=zduSFxRajkE'); assert.ok(it.meta.tags.includes('youtube')); assert.match(it.notes, /Andrej Karpathy/);
+  const again = R.toVideoPlan(p, {}, a.create); assert.equal(again.exists, true); assert.equal(again.create.length, 0);
+  const elsewhere = mk('Tokenization', { links: [{ label: 'x', url: 'https://www.youtube.com/watch?v=zduSFxRajkE&t=3' }] });
+  const dup = R.toVideoPlan(p, {}, [elsewhere]); assert.equal(dup.exists, true); assert.equal(dup.id, elsewhere.id); assert.equal(dup.existingTitle, 'Tokenization');
+  assert.equal(R.toVideoPlan(R.classifyPaste('https://www.youtube.com/playlist?list=PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi'), { title: 'Neural networks' }, []).create[1].id, 'k-ytpl-PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi');
+  assert.equal(R.toVideoPlan(p, {}, []).create[1].title, 'YouTube video', 'no title from YouTube -> a plain name, not an empty one');
+  assert.ok(R.SOURCE_TAGS.includes('youtube'));
+});

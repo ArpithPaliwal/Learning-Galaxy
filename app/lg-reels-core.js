@@ -13,7 +13,7 @@
 
   const LEVELS = ['basics', 'intermediate', 'advanced'];
   const KINDS = ['Tool', 'Tutorial', 'Workflow', 'Project', 'Paper / article', 'Course', 'Dataset', 'Prompt', 'Product', 'Inspiration', 'News', 'Idea', 'Other'];
-  const SOURCE_TAGS = ['instagram', 'brain', 'course', 'captured', 'manual'];
+  const SOURCE_TAGS = ['instagram', 'youtube', 'brain', 'course', 'captured', 'manual'];
   const str = (v, max = 4000) => (typeof v === 'string' ? v : v == null ? '' : String(v)).trim().slice(0, max);
   const list = (v, n, max) => (Array.isArray(v) ? v : typeof v === 'string' && v.trim() ? v.split(/\n|;/) : []).map((x) => str(typeof x === 'object' && x ? (x.text || x.point || x.title || JSON.stringify(x)) : x, max)).filter(Boolean).slice(0, n);
   const tagOf = (t) => String(t || '').toLowerCase().replace(/^#+/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
@@ -113,6 +113,27 @@
     return { url: u, code, title: (t && !/^instagram$/i.test(t) ? t : '') || caption.slice(0, 80) || 'Instagram Reel ' + code, caption: caption.length > 12 ? caption : '' };
   }
 
+  /** Anything pasted/shared: find the first Instagram Reel/post or YouTube video/playlist in it.
+   *  returns {kind:'instagram'|'youtube'|'playlist', url, id, pure} or null. pure = the text is basically just the link (safe to take over a capture box). */
+  function classifyPaste(text) {
+    const t = String(text || ''), urls = K.urlsIn(t), rest = t.replace(/\S*https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim().length;
+    if (IG.test(t)) { const s = shareToReel({ text: t }); return s ? { kind: 'instagram', url: s.url, id: s.code, pure: urls.length <= 1 && rest <= 600 } : null; }
+    for (const u of urls) { const k = K.linkKind(u); if (k.kind === 'youtube') return { kind: 'youtube', id: k.id, url: 'https://www.youtube.com/watch?v=' + k.id, pure: urls.length === 1 && rest <= 160 }; if (k.kind === 'playlist') return { kind: 'playlist', id: k.id, url: 'https://www.youtube.com/playlist?list=' + k.id, pure: urls.length === 1 && rest <= 160 }; }
+    return null;
+  }
+  const VIDEOS_AREA = 'k-videos';
+  /** What "paste a YouTube link" writes: one resource item under "Saved videos" (stable id, so pasting twice never duplicates, and a
+   *  video already attached to any item is reported instead of copied). meta = {title, author} from YouTube's own oEmbed. */
+  function toVideoPlan(p, meta, items, opts = {}) {
+    const id = safeId(p.kind === 'playlist' ? 'k-ytpl-' : 'k-yt-', p.id), all = items || [], now = opts.now || Date.now();
+    const dup = all.find((i) => i.id === id || (i.links || []).some((l) => { const k = K.linkKind(l.url); return k.id === p.id && (k.kind === 'youtube' || k.kind === 'playlist'); }));
+    if (dup) return { create: [], exists: true, id: dup.id, existingTitle: dup.title };
+    const create = [], title = str((meta && meta.title) || '', 200) || (p.kind === 'playlist' ? 'YouTube playlist' : 'YouTube video'), author = str((meta && meta.author) || '', 120);
+    if (!all.some((i) => i.id === VIDEOS_AREA)) create.push(K.makeItem({ id: VIDEOS_AREA, title: 'Saved videos', type: 'area', notes: 'YouTube videos and playlists you pasted into Galaxy. Each keeps its link; its description and transcript are added later.', meta: { status: 'active', tags: ['youtube'] } }, { now }));
+    create.push(K.makeItem({ id, title, type: 'resource', parent: VIDEOS_AREA, order: all.filter((i) => i.parent === VIDEOS_AREA).length, notes: `Saved from YouTube${author ? ' · ' + author : ''}.`, links: [{ label: title, url: p.url }], meta: { status: 'idea', progress: 0, tags: ['youtube', p.kind === 'playlist' ? 'playlist' : 'video'] } }, { now }));
+    return { create, exists: false, id, title };
+  }
+
   /* ---------------------------------------------------------------- 2. the course */
   const LEVEL_WORDS = [['advanced', /\b(advanced|internals?|scaling|distributed training|optimi[sz]ation|production|deep dive|research|state of the art|sota|mixture of experts|rlhf|quantiz\w*|kernels?)\b/i], ['basics', /\b(intro(duction)?|basics?|fundamentals?|beginner|getting started|overview|what is|101|primer|foundations?)\b/i]];
   const BEFORE = /prerequisite for|leads to|enables|unlocks|comes before|builds into/i, AFTER = /requires|depends on|builds on|needs|after|prerequisite:/i;
@@ -179,5 +200,5 @@
     return { create, patch };
   }
 
-  return { formatText, LEVELS, KINDS, SOURCE_TAGS, DEFAULT_INSTRUCTIONS, FORMAT_SPEC, REELS_AREA, COURSES_AREA, researchMessages, parseResearch, parseJson, toAtlasPlan, shareToReel, buildCourse, courseMarkdown, fromCourses, levelOfItem, tagOf, safeId };
+  return { classifyPaste, toVideoPlan, VIDEOS_AREA, formatText, LEVELS, KINDS, SOURCE_TAGS, DEFAULT_INSTRUCTIONS, FORMAT_SPEC, REELS_AREA, COURSES_AREA, researchMessages, parseResearch, parseJson, toAtlasPlan, shareToReel, buildCourse, courseMarkdown, fromCourses, levelOfItem, tagOf, safeId };
 });

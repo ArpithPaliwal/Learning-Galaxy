@@ -6,7 +6,10 @@
   const K = window.LGCore, R = window.LGReels; if (!K || !R) return;
   const $ = (s, r = document) => r.querySelector(s), esc = K.esc;
   const AT = () => window.LGAtlas, api = () => (AT() && AT().api) || null;
-  const TPL = 'reelInstructions', TAGS = 'courseTags';
+  const TPL = 'reelInstructions', TAGS = 'courseTags', AUTO = 'reelAuto';
+  const auto = () => K.LS.get(AUTO, true) !== false;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitFor = async (fn, ms = 2500) => { const t0 = Date.now(); for (;;) { const v = fn(); if (v) return v; if (Date.now() - t0 > ms) return null; await sleep(60); } };
   const tpl = () => { const v = K.LS.get(TPL, ''); return typeof v === 'string' && v.trim() ? v : R.DEFAULT_INSTRUCTIONS; };
   const canon = (u) => String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').replace('//m.', '//www.').replace('/reels/', '/reel/').toLowerCase();
 
@@ -54,14 +57,91 @@
     await K.put('instagram', id, { title: s.title, url: s.url, kind: 'Other', notes: '', caption: s.caption || '', resources: [], source: 'instagram', shared: !!opts.shared, created: K.nowIso(), updated: K.nowIso() });
     return { id, existing: false };
   }
+  const tax0 = () => (AT() && AT().tax) || window.LGKCore.taxonomy(null);
+  /** Ask the AI (the user's own key) using the saved Reel + the editable instructions, validate the answer and store it on the Reel. */
+  async function runResearch(id, over = {}) {
+    const ig = K.C('instagram').get(id); if (!ig) return { ok: false, err: 'Reel not found.' };
+    const reel = { ...ig, ...(over.fields || {}) }, instructions = (over.fields && over.fields.instructions) || ig.instructions || tpl();
+    const msgs = R.researchMessages({ reel, instructions, taxonomy: tax0() }); let res;
+    try {
+      K.S.feat = 'Reel research';
+      try { res = await K.S.sample(msgs, { modelTier: 'default', json: true, temperature: 0.2, maxTokens: 1800, cache: false }); } catch (e1) { K.S.feat = 'Reel research'; res = await K.S.sample(msgs, { modelTier: 'default', temperature: 0.2, maxTokens: 1800, cache: false }); }
+    } catch (e) { return { ok: false, err: (e && (e.message || e.text)) || 'the AI did not answer' }; }
+    const p = R.parseResearch(res && res.text, { taxonomy: tax0() });
+    if (!p.ok) return { ok: false, problems: p.problems, text: String((res && res.text) || '').slice(0, 3000) };
+    await K.patch('instagram', id, { result: { ...p.result, engine: 'app' }, resultEngine: 'app', resultAt: K.nowIso(), updated: K.nowIso() });
+    return { ok: true, result: p.result };
+  }
+  /** Write the researched Reel into the Atlas (the same plan the "Add to knowledge base" button uses). Safe to call twice. */
+  async function addToKb(id, edits) {
+    const a = api(); if (!a) return { ok: false, err: 'The Atlas is not ready yet.' };
+    const ig = K.C('instagram').get(id), r = ig && ig.result; if (!r) return { ok: false, err: 'Nothing researched yet.' };
+    if (!(AT().items || []).length && a.refresh) a.refresh(); // only when the list is empty and nothing of ours is pending
+    const p = R.toAtlasPlan({ id, url: ig.url, title: ig.title }, { ...r, engine: ig.resultEngine || r.engine }, AT().items || [], { edits: edits || {} });
+    const flat = (it) => { const f = { ...it }; if (f.extra) { Object.assign(f, f.extra); delete f.extra; } return f; };
+    for (const it of p.create) a.create(flat(it)); for (const x of p.patch) a.edit(x.id, { rels: x.rels });
+    /* no refresh() here: Atlas writes are queued, a refresh now would reload the list before they land */
+    await K.patch('instagram', id, { kbId: p.id, kbAt: K.nowIso(), updated: K.nowIso() });
+    const yt = p.links.some((l) => window.LGKCore.linkKind(l.url).kind === 'youtube'); let fetching = false;
+    try { if (yt && window.LG && window.LG.GH && window.LG.GH.hasToken()) { window.LG.GH.runWorkflow('video-text.yml', {}); fetching = true; } } catch (e) { /* optional */ }
+    return { ok: true, plan: p, fetching };
+  }
+  /** One paste does everything: save the Reel, research it, add it to the knowledge base, show what it did. */
+  async function captureReel(p, text, opts = {}) {
+    const s = R.shareToReel({ url: p.url, text, title: opts.title }); if (!s) return false;
+    const r = await saveReel(s, { shared: !!opts.shared }); const ig0 = await waitFor(() => K.C('instagram').get(r.id)); if (!ig0) { K.toast('Could not save the Reel.'); return true; }
+    K.S.sub = 'instagram'; K.LS.set('sub', 'instagram'); K.setTab('library'); K.render();
+    if (r.existing && ig0.kbId) { K.toast('That Reel is already saved and in your knowledge base.'); openResearch(r.id); return true; }
+    if (!auto()) { K.toast(r.existing ? 'That Reel is already saved.' : 'Reel saved. Press Research… when you are ready.'); setTimeout(() => openResearch(r.id), 500); return true; }
+    K.toast('Reel saved. Researching it with ' + K.aiName() + '…');
+    let o = ig0.result ? { ok: true } : await runResearch(r.id);
+    if (!o.ok) {
+      const gh = window.LG && window.LG.GH && window.LG.GH.hasToken();
+      if (gh && /key|auth|401|403|provider|configured|allow/i.test(String(o.err || ''))) { await K.queueInstagramResearch(K.C('instagram').get(r.id)); K.toast('No AI key here, so Claude Code is researching it on GitHub. It appears on this Reel when done.'); return true; }
+      K.toast('Saved. ' + (o.err ? 'Could not research it now: ' + String(o.err).replace(/[.\s]+$/, '') + '.' : 'The AI answer was not in the expected format.') + ' Open it to retry.'); setTimeout(() => openResearch(r.id), 500); return true;
+    }
+    const k = await addToKb(r.id); K.toast(k.ok ? 'Saved, researched and added to your knowledge base: ' + ((K.C('instagram').get(r.id).result || {}).title || ig0.title) : 'Saved and researched. ' + k.err);
+    setTimeout(() => openResearch(r.id), 500); return true;
+  }
+  /** A pasted YouTube video/playlist: one item under "Saved videos", then its description/transcript are fetched. */
+  async function captureVideo(p) {
+    const a = api(); if (!a) { K.toast('The Atlas is not ready yet — open the Atlas tab once and paste again.'); return true; }
+    if (!(AT().items || []).length && a.refresh) a.refresh();
+    let meta = {}; try { const j = await (await fetch('https://noembed.com/embed?url=' + encodeURIComponent(p.url))).json(); meta = { title: j.title, author: j.author_name }; } catch (e) { /* title is optional */ }
+    const plan = R.toVideoPlan(p, meta, AT().items || []);
+    if (plan.exists) { K.toast('Already in your knowledge base: ' + plan.existingTitle); K.setTab('atlas'); setTimeout(() => a.select(plan.id, true), 400); return true; }
+    const flat = (it) => { const f = { ...it }; if (f.extra) { Object.assign(f, f.extra); delete f.extra; } return f; };
+    for (const it of plan.create) a.create(flat(it));
+    let more = ''; try { if (window.LG && window.LG.GH && window.LG.GH.hasToken()) { window.LG.GH.runWorkflow('video-text.yml', {}); more = ' Fetching its description now; the transcript follows tonight.'; } else more = ' Its transcript is added by the nightly run on your PC.'; } catch (e) { /* optional */ }
+    K.toast('Saved to your knowledge base: ' + plan.title + '.' + more); K.setTab('atlas'); setTimeout(() => a.select(plan.id, true), 500); return true;
+  }
+  let busy = false;
+  /** Entry point for everything: paste, share sheet, capture box, Jarvis. Returns true when it recognised an Instagram/YouTube link. */
+  async function smartCapture(text, opts = {}) {
+    const p = R.classifyPaste(text); if (!p) return false;
+    if (busy) { K.toast('One moment, still finishing the last link.'); return true; }
+    busy = true; try { return p.kind === 'instagram' ? await captureReel(p, text, opts) : await captureVideo(p); } catch (e) { K.toast('Something went wrong: ' + ((e && e.message) || e)); return true; } finally { busy = false; }
+  }
   async function handleShare() {
     const q = new URLSearchParams(location.search); if (!(q.has('url') || q.has('text') || q.has('title'))) return;
-    const s = R.shareToReel({ title: q.get('title'), text: q.get('text'), url: q.get('url') });
+    const text = [q.get('title'), q.get('text'), q.get('url')].filter(Boolean).join(' ');
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* ignore */ }
-    if (!s) { K.toast('That share did not contain an Instagram Reel link.'); return; }
-    const r = await saveReel(s, { shared: true }); K.S.sub = 'instagram'; K.LS.set('sub', 'instagram'); K.setTab('library'); K.render();
-    K.toast(r.existing ? 'That Reel is already saved — opening it.' : 'Reel saved to Reels & Clips.'); setTimeout(() => openResearch(r.id), 600);
+    if (!(await smartCapture(text, { shared: true, title: q.get('title') }))) K.toast('That share did not contain an Instagram or YouTube link.');
   }
+  /* paste anywhere (not inside a text box) */
+  document.addEventListener('paste', (e) => {
+    const t = e.target; if (t && t.closest && t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]')) return;
+    const txt = (e.clipboardData && e.clipboardData.getData('text')) || ''; if (!R.classifyPaste(txt)) return; e.preventDefault(); smartCapture(txt);
+  });
+  /* the visible paste button + the automatic switch, at the top of Reels & Clips */
+  K.renderers.push(function reelsBar() {
+    if (K.S.tab !== 'library' || K.S.sub !== 'instagram') return; const el = document.getElementById('libBody'); if (!el || el.querySelector('#rlBar')) return;
+    const bar = document.createElement('div'); bar.id = 'rlBar'; bar.className = 'card rl'; bar.style.marginBottom = '14px';
+    bar.innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="rlPaste">📋 Paste an Instagram or YouTube link</button><label style="display:flex;gap:8px;align-items:flex-start;font-size:13.5px;cursor:pointer;flex:1 1 240px"><input type="checkbox" id="rlAuto" ${auto() ? 'checked' : ''}><span>Do everything automatically: research it and add it to my knowledge base</span></label></div><div class="faint" style="font-size:12.5px;margin-top:6px">You can also just paste (Ctrl+V, or long-press → Paste) anywhere in Galaxy, or share a Reel to Galaxy from your phone.</div>`;
+    el.prepend(bar);
+    $('#rlAuto', bar).onchange = (e) => { K.LS.set(AUTO, !!e.target.checked); K.toast(e.target.checked ? 'Automatic: a pasted link is researched and added by itself.' : 'Manual: a pasted link is only saved; you press Research… and Add yourself.'); };
+    $('#rlPaste', bar).onclick = async () => { let txt = ''; try { txt = await navigator.clipboard.readText(); } catch (e) { /* blocked */ } if (!R.classifyPaste(txt)) txt = window.prompt('Paste the Instagram or YouTube link here') || ''; if (!txt) return; if (!(await smartCapture(txt))) K.toast('That is not an Instagram or YouTube link.'); };
+  });
 
   /* ---------------------------------------------------------------- research lab */
   function openResearch(id) {
@@ -92,17 +172,13 @@
         await K.patch('instagram', id, { ...f, updated: K.nowIso() });
         if (eng === 'claude') { K.closeModal(); await K.queueInstagramResearch(K.C('instagram').get(id)); return; }
         btn.disabled = true; btn.textContent = 'Researching…'; out.innerHTML = '<p class="faint">Asking ' + esc(K.aiName()) + '…</p>';
-        try {
-          const msgs = R.researchMessages({ reel: { ...ig, ...f }, instructions: f.instructions, taxonomy: tax() }); let res;
-          K.S.feat = 'Reel research';
-          try { res = await K.S.sample(msgs, { modelTier: 'default', json: true, temperature: 0.2, maxTokens: 1800, cache: false }); } catch (e1) { K.S.feat = 'Reel research'; res = await K.S.sample(msgs, { modelTier: 'default', temperature: 0.2, maxTokens: 1800, cache: false }); }
-          const p = R.parseResearch(res && res.text, { taxonomy: tax() });
-          if (!p.ok) { out.innerHTML = `<div class="rl-warn">The AI did not answer in the expected format (${esc(p.problems.join(' '))}). Try again, or pick a stronger model in ⚡ App → AI brain.</div><details><summary>What it said</summary><pre>${esc(String((res && res.text) || '').slice(0, 3000))}</pre></details>`; }
-          else { await K.patch('instagram', id, { result: { ...p.result, engine: 'app' }, resultEngine: 'app', resultAt: K.nowIso(), updated: K.nowIso() }); showResult(id, out, form); }
-        } catch (e) { out.innerHTML = `<div class="rl-warn">Could not research: ${esc((e && (e.message || e.text)) || 'the AI did not answer')}. Check ⚡ App → AI brain, or choose Claude Code.</div>`; }
+        const o = await runResearch(id, { fields: f });
+        if (o.ok) showResult(id, out, form);
+        else if (o.err) out.innerHTML = `<div class="rl-warn">Could not research: ${esc(o.err)}. Check ⚡ App → AI brain, or choose Claude Code.</div>`;
+        else out.innerHTML = `<div class="rl-warn">The AI did not answer in the expected format (${esc((o.problems || []).join(' '))}). Try again, or pick a stronger model in ⚡ App → AI brain.</div><details><summary>What it said</summary><pre>${esc(o.text || '')}</pre></details>`;
         btn.disabled = false; btn.textContent = 'Research again';
       };
-      if (ig.result) showResult(id, out, form);
+      if (ig.result) { showResult(id, out, form); setTimeout(() => { try { out.scrollIntoView({ block: 'start' }); } catch (e) { /* ignore */ } }, 80); }
     });
   }
 
@@ -142,12 +218,9 @@
       const ti = out.querySelector('#rsTiles'); if (ti) ti.onclick = () => go(() => api().openFull({ embed: false, about: st.title }));
     };
     const draw2 = () => { const t = out.querySelector('#rsTags'); const keep = t ? t.value : null; if (keep != null) st.hashtags = keep; const s = out.querySelector('#rsSub'); draw(); };
-    function commit() {
-      const a = api(); if (!a) return K.toast('The Atlas is not ready yet — open the Atlas tab once and try again.');
-      const p = plan(); const flat = (it) => { const f = { ...it }; if (f.extra) { Object.assign(f, f.extra); delete f.extra; } return f; };
-      for (const it of p.create) a.create(flat(it)); for (const x of p.patch) a.edit(x.id, { rels: x.rels });
-      /* no refresh(): Atlas writes are queued, a refresh now would reload the list before they land */ K.patch('instagram', id, { kbId: p.id, kbAt: K.nowIso(), updated: K.nowIso() }); const yt = p.links.some((l) => window.LGKCore.linkKind(l.url).kind === 'youtube'); let note = ''; try { if (yt && window.LG && window.LG.GH && window.LG.GH.hasToken()) { window.LG.GH.runWorkflow('video-text.yml', {}); note = ' Fetching the videos\' text too.'; } } catch (e) { /* optional */ }
-      K.toast('Added to your knowledge base' + (p.matched.length ? ' and linked after ' + p.matched.length + ' prerequisite(s).' : '.') + note); draw();
+    async function commit() {
+      const k = await addToKb(id, edits()); if (!k.ok) return K.toast(k.err);
+      K.toast('Added to your knowledge base' + (k.plan.matched.length ? ' and linked after ' + k.plan.matched.length + ' prerequisite(s).' : '.') + (k.fetching ? " Fetching the videos' text too." : '')); draw();
     }
     draw();
   }
@@ -188,6 +261,6 @@
     body.querySelectorAll('[data-done]').forEach((b) => b.onclick = () => { const it = ((AT() && AT().items) || []).find((x) => x.id === b.dataset.done); if (!it || !api()) return; const done = it.meta.status === 'done'; api().edit(it.id, { meta: { ...it.meta, status: done ? 'active' : 'done', progress: done ? Math.min(it.meta.progress, 99) : 100 } }); paint(); });
   }
 
-  window.LGReelsUI = { openResearch, openCourse, closeCourse, onGraph, saveReel, handleShare, course: (tags) => R.buildCourse((AT() && AT().items) || [], { tags: tags || [], taxonomy: AT() && AT().tax }) };
+  window.LGReelsUI = { smartCapture, runResearch, addToKb, interceptCapture: (text) => { const p = R.classifyPaste(text); if (!p || !p.pure) return false; smartCapture(text); return true; }, openResearch, openCourse, closeCourse, onGraph, saveReel, handleShare, course: (tags) => R.buildCourse((AT() && AT().items) || [], { tags: tags || [], taxonomy: AT() && AT().tax }) };
   setTimeout(() => { handleShare().catch((e) => K.toast('Could not open the shared Reel: ' + (e && e.message))); }, 1500);
 })();
