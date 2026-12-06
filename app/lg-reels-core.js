@@ -37,23 +37,35 @@
  "resources": [{"label": "...", "url": "https://...", "why": "one line"}],
  "category": "one of: {CATEGORIES}",
  "subcategory": "one of: {SUBS}",
+ "new_category": null,
+ "new_subcategory": null,
  "level": "basics | intermediate | advanced",
  "kind": "one of: ${KINDS.join(', ')}",
  "hashtags": ["3-6 lowercase single words, e.g. rag, agents, finetuning"],
  "confidence": "low | medium | high",
  "access_note": "what you could not verify (e.g. no transcript supplied)"
-}`;
+}
+Categories: ALWAYS fill "category" and "subcategory" with the closest existing ones. Leave "new_category" and "new_subcategory" null unless the topic clearly does not belong anywhere in YOUR KNOWLEDGE BASE TODAY (shown above). Then invent ONE: "new_subcategory": {"name": "short Title Case name in the same style as the existing ones", "under": "an existing category name", "keywords": ["3-6 lowercase words that would also catch related items later"]}, or, only if no existing category could hold it, also "new_category": {"name": "...", "keywords": ["..."]}.`;
 
-  function formatText(tax) { const L = taxonomyLists(tax); return FORMAT_SPEC.replace('{CATEGORIES}', L.cats.join(' | ')).replace('{SUBS}', L.subs.join(' | ')); }
+  /** A short map of what the knowledge base holds, per category / subcategory, so the AI can fit a new item in or see a real gap. */
+  function kbContext(items, tax, max = 1500) {
+    const t = tax && tax.cats ? tax : K.taxonomy(null), all = (items || []).filter((i) => i.type !== 'area' && !(i.meta && i.meta.inbox)), by = new Map();
+    for (const it of all) { const c = K.classify(all, it, t); const k = c.catName + '|' + (c.subName || ''); if (!by.has(k)) by.set(k, []); by.get(k).push(it.title); }
+    const part = (name, arr) => (arr && arr.length ? `${name} (${arr.length}: ${arr.slice(0, 3).map((x) => String(x).slice(0, 36)).join(', ')})` : name);
+    const lines = t.cats.map((c) => `- ${c.name}: ` + [part('general', by.get(c.name + '|'))].filter((x) => x !== 'general').concat(c.subs.map((s) => part(s.name, by.get(c.name + '|' + s.name)))).join('; '));
+    const txt = `YOUR KNOWLEDGE BASE TODAY (${all.length} items; category: subcategories with item counts and examples):\n` + lines.join('\n');
+    return txt.length > max ? txt.slice(0, max - 1) + '…' : txt;
+  }
+  function formatText(tax, items) { const L = taxonomyLists(tax); return (items ? kbContext(items, tax) + '\n\n' : '') + FORMAT_SPEC.replace('{CATEGORIES}', L.cats.join(' | ')).replace('{SUBS}', L.subs.join(' | ')); }
   function taxonomyLists(tax) {
     const t = tax && tax.cats ? tax : K.taxonomy(null);
     return { cats: t.cats.map((c) => c.name), subs: t.cats.flatMap((c) => c.subs.map((s) => `${s.name} (in ${c.name})`)) };
   }
   /** The messages sent to the model. `instructions` is the user-editable prefill; the reel context and the answer format are appended. */
-  function researchMessages({ reel, instructions, taxonomy }) {
+  function researchMessages({ reel, instructions, taxonomy, items }) {
     const r = reel || {}, L = taxonomyLists(taxonomy);
     const ctx = [`Reel URL: ${str(r.url, 300)}`, r.title ? `My title for it: ${str(r.title, 200)}` : '', r.caption ? `Caption / transcript I supplied:\n${str(r.caption, 6000)}` : 'No caption or transcript was supplied.', r.notes ? `My context / what I want to know:\n${str(r.notes, 2000)}` : '', (r.resources || []).length ? `Links I attached:\n${r.resources.map((x) => `- ${x.label}: ${x.url}`).join('\n')}` : ''].filter(Boolean).join('\n\n');
-    const fmt = FORMAT_SPEC.replace('{CATEGORIES}', L.cats.join(' | ')).replace('{SUBS}', L.subs.join(' | '));
+    const fmt = (items ? kbContext(items, taxonomy) + '\n\n' : '') + FORMAT_SPEC.replace('{CATEGORIES}', L.cats.join(' | ')).replace('{SUBS}', L.subs.join(' | '));
     return [{ role: 'system', content: 'You turn saved learning content into structured study notes. You answer with strict JSON only.' }, { role: 'user', content: `${str(instructions, 3000) || DEFAULT_INSTRUCTIONS}\n\n=== REEL CONTEXT ===\n${ctx}\n\n=== ANSWER FORMAT ===\n${fmt}` }];
   }
 
@@ -72,15 +84,55 @@
     const out = { title: str(raw.title, 120), summary: str(raw.summary, 1200), said: list(raw.said, 12, 400), takeaways: list(raw.takeaways, 8, 300), nextSteps: list(raw.next_steps || raw.nextSteps, 6, 300), prerequisites: list(raw.prerequisites, 8, 80), resources: [], category: '', subcategory: '', level: '', kind: '', hashtags: [], confidence: ['low', 'medium', 'high'].includes(String(raw.confidence).toLowerCase()) ? String(raw.confidence).toLowerCase() : 'low', accessNote: str(raw.access_note || raw.accessNote, 400) };
     if (!out.summary && !out.takeaways.length) problems.push('No summary or takeaways in the answer.');
     for (const r of Array.isArray(raw.resources) ? raw.resources : []) { const url = str(r && r.url, 500); if (K.isUrl(url) && !out.resources.some((x) => x.url === url)) out.resources.push({ label: str(r.label, 120) || url, url, why: str(r.why, 200) }); if (out.resources.length >= 10) break; }
+    const grab = (o) => { if (typeof o === 'string') o = { name: o }; if (!o || typeof o !== 'object') return null; const name = str(o.name, 40); if (name.length < 2) return null; return { name, under: str(o.under || o.parent || o.category, 40), keywords: list(o.keywords, 6, 30).map((k) => k.toLowerCase().replace(/[^a-z0-9 +#.-]/g, '').trim()).filter((k) => k.length >= 2) }; };
+    let nc = grab(raw.new_category || raw.newCategory), ns = grab(raw.new_subcategory || raw.newSubcategory || raw.newSub);
     const hit = byName(tax, raw.subcategory) || byName(tax, raw.category);
     if (hit) { out.category = hit.cat.id; out.subcategory = hit.sub ? hit.sub.id : ''; if (!hit.sub) { const c2 = byName(tax, raw.subcategory); if (c2 && c2.sub) out.subcategory = c2.sub.id; } }
-    if (!out.category) { const probe = K.makeItem({ title: out.title + ' ' + out.summary + ' ' + out.takeaways.join(' ') }, { now: 1 }); const c = K.classify([probe], probe, tax); out.category = (tax.cats.find((x) => x.name === c.catName) || {}).id || 'c-other'; out.subcategory = c.sub || ''; problems.push('Category was not recognised; guessed from the words.'); }
+    for (const [k, o] of [['nc', nc], ['ns', ns]]) { if (!o) continue; const ex = byName(tax, o.name); if (!ex) continue; out.category = ex.cat.id; if (ex.sub) out.subcategory = ex.sub.id; if (k === 'nc') nc = null; else ns = null; } // "new" but it already exists: use the existing one
+    if (ns) { const u = byName(tax, ns.under); ns.under = u ? u.cat.name : nc ? nc.name : (tax.cats.find((x) => x.id === out.category) || {}).name || ''; }
+    out.newCategory = nc; out.newSub = ns;
+    if (!out.category) { const probe = K.makeItem({ title: out.title + ' ' + out.summary + ' ' + out.takeaways.join(' ') }, { now: 1 }); const c = K.classify([probe], probe, tax); out.category = (tax.cats.find((x) => x.name === c.catName) || {}).id || 'c-other'; out.subcategory = c.sub || ''; if (!nc && !ns) problems.push('Category was not recognised; guessed from the words.'); }
     out.level = LEVELS.includes(String(raw.level).toLowerCase()) ? String(raw.level).toLowerCase() : '';
     out.kind = KINDS.find((k) => k.toLowerCase() === String(raw.kind).toLowerCase()) || 'Other';
     out.hashtags = [...new Set((Array.isArray(raw.hashtags) ? raw.hashtags : typeof raw.hashtags === 'string' ? raw.hashtags.split(/[\s,]+/) : []).map(tagOf).filter((t) => t.length >= 2))].slice(0, 8);
     return { ok: !problems.some((p) => /valid JSON|No summary/.test(p)), result: out, problems };
   }
 
+  const idSlug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28) || 'new';
+  /** The taxonomy (as stored in meta/atlasTaxonomy) with the result's proposed category / subcategory added. Pure.
+   *  returns {changed, cats, category, subcategory, forceCategory, created:{cat?, sub?}} — ids are unique, the colour of a new category is one not used yet,
+   *  and the new subcategory's keywords make future items of that kind land there by themselves. */
+  function applyNewTaxonomy(result, tax) {
+    const t = tax && tax.cats ? tax : K.taxonomy(null), r = result || {};
+    const cats = t.cats.map((c) => ({ id: c.id, name: c.name, color: c.color, keywords: (c.keywords || []).slice(), subs: c.subs.map((x) => ({ id: x.id, name: x.name, keywords: (x.keywords || []).slice(), ...(x.color ? { color: x.color } : {}) })) }));
+    const used = new Set(['other', ...cats.flatMap((c) => [c.id, ...c.subs.map((x) => x.id)])]), uniq = (base) => { let id = base.slice(0, 38), n = 2; while (used.has(id)) id = base.slice(0, 34) + '-' + n++; used.add(id); return id; };
+    const nameIn = (n) => String(n || '').trim().toLowerCase(); const out = { changed: false, cats, category: r.category || '', subcategory: r.subcategory || '', forceCategory: false, created: {} };
+    let parent = cats.find((c) => c.id === r.category) || null;
+    if (r.newCategory && r.newCategory.name) {
+      const ex = cats.find((c) => nameIn(c.name) === nameIn(r.newCategory.name));
+      if (ex) parent = ex; else {
+        const hue = (hex) => { const n = parseInt(String(hex).slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), d = mx - Math.min(r, g, b); if (!d) return 0; const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360; };
+        const dist = (a, b) => { const x = Math.abs(hue(a) - hue(b)); return Math.min(x, 360 - x); }, have = cats.map((c) => c.color).filter((x) => /^#[0-9a-f]{6}$/i.test(x));
+        // the palette colour whose hue is furthest from every category you already have, so a new category is easy to tell apart
+        const col = K.PALETTE.map((p) => p[1]).filter((x) => x !== '#9AA3C7' && x !== '#F2F5FF').map((x) => ({ x, d: have.length ? Math.min(...have.map((h) => dist(x, h))) : 360 })).sort((a, b) => b.d - a.d)[0].x;
+        const c2 = { id: uniq('c-' + idSlug(r.newCategory.name)), name: r.newCategory.name, color: col, keywords: (r.newCategory.keywords || []).slice(0, 8), subs: [] }; cats.push(c2); parent = c2; out.created.cat = c2.name; out.changed = true; out.forceCategory = true;
+      }
+      out.category = parent.id; out.subcategory = '';
+    }
+    if (r.newSub && r.newSub.name) {
+      const under = cats.find((c) => nameIn(c.name) === nameIn(r.newSub.under)) || parent || cats.find((c) => c.id === 'c-other') || cats[cats.length - 1];
+      const ex = under.subs.find((x) => nameIn(x.name) === nameIn(r.newSub.name));
+      if (ex) { out.category = under.id; out.subcategory = ex.id; out.forceCategory = false; }
+      else { const x = { id: uniq(idSlug(r.newSub.name)), name: r.newSub.name, keywords: (r.newSub.keywords || []).slice(0, 8) }; under.subs.push(x); out.category = under.id; out.subcategory = x.id; out.created.sub = x.name; out.changed = true; out.forceCategory = false; }
+    }
+    return out;
+  }
+  /** An empty, editable result for when the AI cannot make sense of a link: the Reel's own text, a guessed category, everything else blank. */
+  function blankResult(reel, tax) {
+    const t = tax && tax.cats ? tax : K.taxonomy(null), r = reel || {}, text = [r.title, r.caption].filter(Boolean).join(' ');
+    const probe = K.makeItem({ title: text || 'x' }, { now: 1 }), c = K.classify([probe], probe, t), cat = t.cats.find((x) => x.name === c.catName);
+    return { title: str(r.title, 120), summary: str(r.caption, 1200), said: r.caption ? [str(r.caption, 400)] : [], takeaways: [], nextSteps: [], prerequisites: [], resources: (r.resources || []).filter((x) => K.isUrl(x.url)).map((x) => ({ label: x.label || x.url, url: x.url, why: '' })), category: cat ? cat.id : 'c-other', subcategory: c.sub || '', level: '', kind: 'Other', hashtags: [], confidence: 'low', accessNote: 'Filled in by hand.', newCategory: null, newSub: null, engine: 'manual', _n: 1 };
+  }
   const safeId = (prefix, id) => (prefix + String(id).replace(/[^A-Za-z0-9_\-.~:@+]/g, '-')).slice(0, 200);
   const REELS_AREA = 'k-reels';
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -91,9 +143,9 @@
     const edits = opts.edits || {}, r = Object.assign({}, result, edits);
     if (!have.has(REELS_AREA)) create.push(K.makeItem({ id: REELS_AREA, title: 'Reels & Clips', type: 'area', notes: 'Reels you saved and researched. Each one keeps its original link, what it said, resources, category and hashtags.', meta: { status: 'active', tags: ['instagram'] } }, { now: opts.now || Date.now() }));
     const tags = [...new Set(['instagram', r.level, ...(r.hashtags || [])].filter(Boolean).map(tagOf))];
-    const notes = [r.summary, r.said.length ? 'WHAT THE REEL SAID\n' + r.said.map((x) => '• ' + x).join('\n') : '', r.takeaways.length ? 'KEY TAKEAWAYS\n' + r.takeaways.map((x) => '• ' + x).join('\n') : '', r.nextSteps.length ? 'NEXT STEPS\n' + r.nextSteps.map((x) => '• ' + x).join('\n') : '', r.prerequisites.length ? 'LEARN FIRST\n' + r.prerequisites.map((x) => '• ' + x).join('\n') : '', r.accessNote ? 'NOTE: ' + r.accessNote : '', `Source: Instagram Reel · researched ${r.engine === 'claude' ? 'by Claude Code' : 'by an AI model from your caption/notes (not from watching the video)'}.`].filter(Boolean).join('\n\n');
+    const notes = [r.summary, r.said.length ? 'WHAT THE REEL SAID\n' + r.said.map((x) => '• ' + x).join('\n') : '', r.takeaways.length ? 'KEY TAKEAWAYS\n' + r.takeaways.map((x) => '• ' + x).join('\n') : '', r.nextSteps.length ? 'NEXT STEPS\n' + r.nextSteps.map((x) => '• ' + x).join('\n') : '', r.prerequisites.length ? 'LEARN FIRST\n' + r.prerequisites.map((x) => '• ' + x).join('\n') : '', r.accessNote ? 'NOTE: ' + r.accessNote : '', `Source: Instagram Reel · ${r.engine === 'claude' ? 'researched by Claude Code' : r.engine === 'manual' ? 'written by hand' : 'researched by an AI model from your caption/notes (not from watching the video)'}.`].filter(Boolean).join('\n\n');
     const links = [{ label: 'Original Reel', url: reel.url }, ...(r.resources || []).filter((x) => x.keep !== false).map((x) => ({ label: x.label, url: x.url, why: x.why, ...(r.engine === 'claude' ? { src: 'claude' } : {}) }))];
-    const domain = r.subcategory || '';
+    const domain = r.subcategory || (r.forceCategory && r.category ? r.category : '');
     const exists = have.get(itemId); const rels = [];
     const nodes = (items || []).filter((i) => i.type !== 'area' && i.id !== itemId);
     const matched = [];
@@ -200,5 +252,5 @@
     return { create, patch };
   }
 
-  return { classifyPaste, toVideoPlan, VIDEOS_AREA, formatText, LEVELS, KINDS, SOURCE_TAGS, DEFAULT_INSTRUCTIONS, FORMAT_SPEC, REELS_AREA, COURSES_AREA, researchMessages, parseResearch, parseJson, toAtlasPlan, shareToReel, buildCourse, courseMarkdown, fromCourses, levelOfItem, tagOf, safeId };
+  return { kbContext, applyNewTaxonomy, blankResult, classifyPaste, toVideoPlan, VIDEOS_AREA, formatText, LEVELS, KINDS, SOURCE_TAGS, DEFAULT_INSTRUCTIONS, FORMAT_SPEC, REELS_AREA, COURSES_AREA, researchMessages, parseResearch, parseJson, toAtlasPlan, shareToReel, buildCourse, courseMarkdown, fromCourses, levelOfItem, tagOf, safeId };
 });

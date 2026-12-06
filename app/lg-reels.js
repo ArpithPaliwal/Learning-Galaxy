@@ -62,29 +62,47 @@
   async function runResearch(id, over = {}) {
     const ig = K.C('instagram').get(id); if (!ig) return { ok: false, err: 'Reel not found.' };
     const reel = { ...ig, ...(over.fields || {}) }, instructions = (over.fields && over.fields.instructions) || ig.instructions || tpl();
-    const msgs = R.researchMessages({ reel, instructions, taxonomy: tax0() }); let res;
+    const msgs = R.researchMessages({ reel, instructions, taxonomy: tax0(), items: (AT() && AT().items) || [] }); let res;
     try {
       K.S.feat = 'Reel research';
       try { res = await K.S.sample(msgs, { modelTier: 'default', json: true, temperature: 0.2, maxTokens: 1800, cache: false }); } catch (e1) { K.S.feat = 'Reel research'; res = await K.S.sample(msgs, { modelTier: 'default', temperature: 0.2, maxTokens: 1800, cache: false }); }
     } catch (e) { return { ok: false, err: (e && (e.message || e.text)) || 'the AI did not answer' }; }
     const p = R.parseResearch(res && res.text, { taxonomy: tax0() });
     if (!p.ok) return { ok: false, problems: p.problems, text: String((res && res.text) || '').slice(0, 3000) };
-    await K.patch('instagram', id, { result: { ...p.result, engine: 'app' }, resultEngine: 'app', resultAt: K.nowIso(), updated: K.nowIso() });
+    await K.patch('instagram', id, { result: { ...p.result, engine: 'app', _n: 1 }, resultEngine: 'app', resultAt: K.nowIso(), updated: K.nowIso() });
     return { ok: true, result: p.result };
   }
-  /** Write the researched Reel into the Atlas (the same plan the "Add to knowledge base" button uses). Safe to call twice. */
+  /** The Reel's result in the app's own shape. A result written by Claude Code arrives with plain names ("AI", "next_steps"); this converts it once. */
+  function normalizedResult(id) {
+    const ig = K.C('instagram').get(id), r = ig && ig.result; if (!r) return null; if (r._n) return r;
+    const p = R.parseResearch(r, { taxonomy: tax0() }); if (!p.ok) return null;
+    return { ...p.result, engine: ig.resultEngine || r.engine || 'claude', _n: 1 };
+  }
+  /** Write the researched Reel into the Atlas (the same plan the "Add to knowledge base" button uses). Safe to call twice.
+   *  If the result proposes a new category/subcategory it is created first (in your categories, synced like any edit of them). */
   async function addToKb(id, edits) {
     const a = api(); if (!a) return { ok: false, err: 'The Atlas is not ready yet.' };
-    const ig = K.C('instagram').get(id), r = ig && ig.result; if (!r) return { ok: false, err: 'Nothing researched yet.' };
+    const ig = K.C('instagram').get(id), base = normalizedResult(id); if (!ig || !base) return { ok: false, err: 'Nothing researched yet.' };
+    let r = { ...base, ...(edits || {}) }, created = {};
     if (!(AT().items || []).length && a.refresh) a.refresh(); // only when the list is empty and nothing of ours is pending
-    const p = R.toAtlasPlan({ id, url: ig.url, title: ig.title }, { ...r, engine: ig.resultEngine || r.engine }, AT().items || [], { edits: edits || {} });
+    if (r.createNew === false) r = { ...r, newCategory: null, newSub: null };
+    else if (r.newCategory || r.newSub) {
+      const t = R.applyNewTaxonomy(r, tax0());
+      if (t.changed) {
+        await K.put('meta', 'atlasTaxonomy', { cats: t.cats, v: 1 }); created = t.created;
+        const want = t.subcategory || t.category, t0 = Date.now(); for (;;) { if (a.refresh) a.refresh(); if (AT().tax && AT().tax.node.has(want)) break; if (Date.now() - t0 > 3500) break; await sleep(120); }
+      }
+      r = { ...r, category: t.category, subcategory: t.subcategory, forceCategory: t.forceCategory };
+    }
+    const p = R.toAtlasPlan({ id, url: ig.url, title: ig.title }, { ...r, engine: r.engine }, AT().items || [], {});
     const flat = (it) => { const f = { ...it }; if (f.extra) { Object.assign(f, f.extra); delete f.extra; } return f; };
     for (const it of p.create) a.create(flat(it)); for (const x of p.patch) a.edit(x.id, { rels: x.rels });
     /* no refresh() here: Atlas writes are queued, a refresh now would reload the list before they land */
-    await K.patch('instagram', id, { kbId: p.id, kbAt: K.nowIso(), updated: K.nowIso() });
+    const { createNew, ...keep } = r;
+    await K.patch('instagram', id, { result: { ...keep, newCategory: null, newSub: null, _n: 1 }, kbId: p.id, kbAt: K.nowIso(), updated: K.nowIso() });
     const yt = p.links.some((l) => window.LGKCore.linkKind(l.url).kind === 'youtube'); let fetching = false;
     try { if (yt && window.LG && window.LG.GH && window.LG.GH.hasToken()) { window.LG.GH.runWorkflow('video-text.yml', {}); fetching = true; } } catch (e) { /* optional */ }
-    return { ok: true, plan: p, fetching };
+    return { ok: true, plan: p, fetching, created };
   }
   /** One paste does everything: save the Reel, research it, add it to the knowledge base, show what it did. */
   async function captureReel(p, text, opts = {}) {
@@ -100,7 +118,7 @@
       if (gh && /key|auth|401|403|provider|configured|allow/i.test(String(o.err || ''))) { await K.queueInstagramResearch(K.C('instagram').get(r.id)); K.toast('No AI key here, so Claude Code is researching it on GitHub. It appears on this Reel when done.'); return true; }
       K.toast('Saved. ' + (o.err ? 'Could not research it now: ' + String(o.err).replace(/[.\s]+$/, '') + '.' : 'The AI answer was not in the expected format.') + ' Open it to retry.'); setTimeout(() => openResearch(r.id), 500); return true;
     }
-    const k = await addToKb(r.id); K.toast(k.ok ? 'Saved, researched and added to your knowledge base: ' + ((K.C('instagram').get(r.id).result || {}).title || ig0.title) : 'Saved and researched. ' + k.err);
+    const k = await addToKb(r.id); K.toast(k.ok ? 'Saved, researched and added to your knowledge base: ' + ((K.C('instagram').get(r.id).result || {}).title || ig0.title) + (k.created.sub ? ' · new subcategory “' + k.created.sub + '”' : '') + (k.created.cat ? ' · new category “' + k.created.cat + '”' : '') : 'Saved and researched. ' + k.err);
     setTimeout(() => openResearch(r.id), 500); return true;
   }
   /** A pasted YouTube video/playlist: one item under "Saved videos", then its description/transcript are fetched. */
@@ -160,13 +178,15 @@
           <details><summary>The answer format (fixed, so it fits the knowledge base)</summary><pre>${esc(R.formatText(tax()))}</pre></details></details>
         <div class="rl-eng"><label><input type="radio" name="rlEng" value="app" checked><span><b>Now</b> — ${esc(K.aiName())}, using your AI key. Answers in seconds. Works from the caption/notes you gave; it cannot watch the Reel.</span></label>
           <label><input type="radio" name="rlEng" value="claude"><span><b>Claude Code</b> — queued on GitHub, can search the web and check sources. Takes a few minutes to hours; the result appears here.</span></label></div>
-        <div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Close</button><button class="btn primary" id="rlRun">Research</button></div></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn ghost" data-close>Close</button><button class="btn" id="rlManual" title="Skip the AI and write the summary, category and everything yourself">✍ Fill it in myself</button><button class="btn primary" id="rlRun">Research</button></div></div>
       <div id="rlOut"></div></div>`, () => {
       const out = $('#rlOut'), form = $('#rlForm');
       $('#rlPlay').onclick = () => { if (!emb) { K.toast('No preview is available for this link.'); return; } $('#rlEmb').innerHTML = `<iframe src="${esc(emb)}" allow="encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`; $('#rlPlay').hidden = true; };
       $('#rlReset').onclick = () => { $('#rlIns').value = R.DEFAULT_INSTRUCTIONS; };
       $('#rlSave').onclick = () => { K.LS.set(TPL, $('#rlIns').value.trim()); K.toast('Saved as your default instructions.'); };
       const fields = () => ({ title: $('#rlTitle').value.trim(), caption: $('#rlCap').value.trim(), notes: $('#rlNotes').value.trim(), instructions: $('#rlIns').value.trim() });
+      const manual = async () => { const f = fields(); await K.patch('instagram', id, { ...f, result: R.blankResult({ ...ig, ...f }, tax()), resultEngine: 'manual', resultAt: K.nowIso(), updated: K.nowIso() }); showResult(id, out, form); setTimeout(() => { try { out.scrollIntoView({ block: 'start' }); } catch (e) { /* ignore */ } }, 80); };
+      $('#rlManual').onclick = manual; const hook = () => { const b = out.querySelector('[data-manual]'); if (b) b.onclick = manual; };
       $('#rlRun').onclick = async () => {
         const f = fields(), eng = (document.querySelector('input[name=rlEng]:checked') || {}).value || 'app', btn = $('#rlRun');
         await K.patch('instagram', id, { ...f, updated: K.nowIso() });
@@ -174,53 +194,63 @@
         btn.disabled = true; btn.textContent = 'Researching…'; out.innerHTML = '<p class="faint">Asking ' + esc(K.aiName()) + '…</p>';
         const o = await runResearch(id, { fields: f });
         if (o.ok) showResult(id, out, form);
-        else if (o.err) out.innerHTML = `<div class="rl-warn">Could not research: ${esc(o.err)}. Check ⚡ App → AI brain, or choose Claude Code.</div>`;
-        else out.innerHTML = `<div class="rl-warn">The AI did not answer in the expected format (${esc((o.problems || []).join(' '))}). Try again, or pick a stronger model in ⚡ App → AI brain.</div><details><summary>What it said</summary><pre>${esc(o.text || '')}</pre></details>`;
+        else if (o.err) { out.innerHTML = `<div class="rl-warn">Could not research: ${esc(o.err)}. Check ⚡ App → AI brain, choose Claude Code, or <button class="btn small" data-manual>✍ fill it in myself</button>.</div>`; hook(); }
+        else out.innerHTML = `<div class="rl-warn">The AI did not answer in the expected format (${esc((o.problems || []).join(' '))}). Try again, pick a stronger model in ⚡ App → AI brain, or <button class="btn small" data-manual>✍ fill it in myself</button>.</div><details><summary>What it said</summary><pre>${esc(o.text || '')}</pre></details>`; hook();
         btn.disabled = false; btn.textContent = 'Research again';
       };
       if (ig.result) { showResult(id, out, form); setTimeout(() => { try { out.scrollIntoView({ block: 'start' }); } catch (e) { /* ignore */ } }, 80); }
     });
   }
 
-  /* what came back: editable category / subcategory / level / hashtags / links, then "Add to knowledge base" */
+  /* what came back: every part editable (summary, what it said, takeaways, steps, prerequisites, resources, category/subcategory incl. a proposed new one, level, hashtags), then "Add to knowledge base" */
   function showResult(id, out, form) {
-    const ig = K.C('instagram').get(id), r = ig && ig.result; if (!r) return; if (form) form.querySelector('details') && (form.querySelector('details').open = false);
-    const tax = (AT() && AT().tax) || window.LGKCore.taxonomy(null), st = { category: r.category, subcategory: r.subcategory, level: r.level, hashtags: (r.hashtags || []).join(', '), keep: (r.resources || []).map(() => true), title: r.title || ig.title };
+    const ig = K.C('instagram').get(id), r0 = normalizedResult(id); if (!ig) return; if (form) form.querySelector('details') && (form.querySelector('details').open = false);
+    if (!r0) { out.innerHTML = '<div class="rl-warn">This result could not be read. <button class="btn small" data-manual>✍ Fill it in myself</button></div>'; const b = out.querySelector('[data-manual]'); if (b) b.onclick = async () => { await K.patch('instagram', id, { result: R.blankResult(ig, tax0()), resultEngine: 'manual', updated: K.nowIso() }); showResult(id, out, form); }; return; }
+    const tax = tax0(), L = window.LGKCore, join = (a) => (a || []).join('\n');
+    const unlines = (t) => String(t || '').split('\n').map((x) => x.replace(/^[•\-*\s]+/, '').trim()).filter(Boolean).slice(0, 12);
+    const resText = (a) => (a || []).map((x) => (x.label && x.label !== x.url ? x.label + ' | ' : '') + x.url).join('\n');
+    const parseRes = (t, prev) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf('|'), label = i >= 0 ? l.slice(0, i).trim() : '', url = (i >= 0 ? l.slice(i + 1) : l).trim(), old = (prev || []).find((x) => x.url === url); return L.isUrl(url) ? { label: label || url, url, why: old ? old.why : '' } : null; }).filter(Boolean).slice(0, 12);
+    const st = { title: r0.title || ig.title || '', summary: r0.summary || '', said: join(r0.said), takeaways: join(r0.takeaways), next: join(r0.nextSteps), pre: join(r0.prerequisites), res: resText(r0.resources), category: r0.category, subcategory: r0.subcategory, level: r0.level || '', hashtags: (r0.hashtags || []).join(', '), createNew: true, newCat: r0.newCategory ? r0.newCategory.name : '', newSub: r0.newSub ? r0.newSub.name : '' };
     const kbItem = () => ((AT() && AT().items) || []).find((i) => i.id === R.safeId('k-reel-', id));
     const subsOf = (cid) => (tax.cats.find((c) => c.id === cid) || { subs: [] }).subs;
-    const plan = () => R.toAtlasPlan({ id, url: ig.url, title: ig.title }, { ...r, engine: ig.resultEngine || r.engine }, (AT() && AT().items) || [], { edits: edits() });
-    const edits = () => ({ title: st.title, category: st.category, subcategory: st.subcategory, level: st.level, hashtags: st.hashtags.split(/[\s,]+/).map(R.tagOf).filter((t) => t.length >= 2).slice(0, 8), resources: (r.resources || []).map((x, i) => ({ ...x, keep: st.keep[i] })) });
+    const edits = () => { const nn = st.createNew; return { title: st.title.trim(), summary: st.summary.trim(), said: unlines(st.said), takeaways: unlines(st.takeaways), nextSteps: unlines(st.next), prerequisites: unlines(st.pre), resources: parseRes(st.res, r0.resources), category: st.category, subcategory: st.subcategory, level: st.level, hashtags: st.hashtags.split(/[\s,]+/).map(R.tagOf).filter((t) => t.length >= 2).slice(0, 8), newCategory: nn && r0.newCategory ? { ...r0.newCategory, name: st.newCat.trim() || r0.newCategory.name } : null, newSub: nn && r0.newSub ? { ...r0.newSub, name: st.newSub.trim() || r0.newSub.name } : null, createNew: nn }; };
+    const plan = () => R.toAtlasPlan({ id, url: ig.url, title: ig.title }, { ...r0, ...edits() }, (AT() && AT().items) || [], {});
+    const ta = (key, rows, ph) => `<textarea class="inp" data-f="${key}" rows="${rows}" placeholder="${esc(ph || '')}" ${kbItem() ? 'readonly' : ''}>${esc(st[key])}</textarea>`;
     const draw = () => {
-      const added = kbItem(), p = plan(), claude = (ig.resultEngine || r.engine) === 'claude';
+      const added = kbItem(), p = plan(), eng = ig.resultEngine || r0.engine, propose = r0.newCategory || r0.newSub;
       out.innerHTML = `<hr style="border:0;border-top:1px solid var(--line,#2c3350);margin:14px 0">
-        <h3 style="margin:0 0 6px">Result</h3>
-        ${claude ? '<div class="rl-ok">Researched by Claude Code with web access. Reel claims and verified facts are separated in the notes.</div>' : '<div class="rl-warn">Researched by your AI from the caption/notes you gave — it did <b>not</b> watch the Reel. Links below are AI suggestions that were not opened: check them before relying on them.</div>'}
-        <div class="rl-box"><h4>Summary</h4><div>${esc(r.summary || '—')}</div><div class="faint" style="font-size:12px;margin-top:6px">Confidence: ${esc(r.confidence || 'low')}${r.accessNote ? ' · ' + esc(r.accessNote) : ''}</div></div>
-        ${r.said && r.said.length ? `<div class="rl-box"><h4>What the Reel said</h4><ul>${r.said.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '<div class="rl-box"><h4>What the Reel said</h4><span class="faint">Nothing was supplied. Paste the caption/transcript above and research again.</span></div>'}
-        <div class="rl-box"><h4>Key takeaways</h4><ul>${(r.takeaways || []).map((x) => `<li>${esc(x)}</li>`).join('') || '<li class="faint">—</li>'}</ul>${r.nextSteps && r.nextSteps.length ? `<h4 style="margin-top:10px">Next steps</h4><ul>${r.nextSteps.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.prerequisites && r.prerequisites.length ? `<h4 style="margin-top:10px">Learn first</h4><ul>${r.prerequisites.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>
-        <div class="rl-box"><h4>Resources</h4>${(r.resources || []).length ? r.resources.map((x, i) => `<label class="rl-res"><input type="checkbox" data-k="${i}" ${st.keep[i] ? 'checked' : ''}><span><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.label)}</a>${x.why ? `<br><span class="faint">${esc(x.why)}</span>` : ''}</span></label>`).join('') : '<span class="faint">No resources suggested.</span>'}</div>
+        <h3 style="margin:0 0 6px">Result <span class="faint" style="font-size:12px;font-weight:400">— everything below is editable</span></h3>
+        ${eng === 'claude' ? '<div class="rl-ok">Researched by Claude Code with web access. Reel claims and verified facts are separated in the notes.</div>' : eng === 'manual' ? '<div class="rl-ok">Written by you. Fill in what you know; nothing is invented.</div>' : '<div class="rl-warn">Researched by your AI from the caption/notes you gave — it did <b>not</b> watch the Reel. Check anything that looks off, and the links: they were not opened.</div>'}
+        <div class="rl-box"><h4>Summary</h4>${ta('summary', 3, 'What is this about, and why does it matter?')}<div class="faint" style="font-size:12px;margin-top:6px">Confidence: ${esc(r0.confidence || 'low')}${r0.accessNote ? ' · ' + esc(r0.accessNote) : ''}</div></div>
+        <div class="rl-box"><h4>What the Reel said <span class="faint">(one point per line)</span></h4>${ta('said', 4, 'Paste the caption or transcript lines the Reel actually says')}</div>
+        <div class="rl-box"><h4>Key takeaways</h4>${ta('takeaways', 3, 'One per line')}<h4 style="margin-top:10px">Next steps</h4>${ta('next', 2, 'One per line')}<h4 style="margin-top:10px">Learn first <span class="faint">(links it after items with these names)</span></h4>${ta('pre', 2, 'e.g. Embeddings')}</div>
+        <div class="rl-box"><h4>Resources <span class="faint">(Label | URL, one per line)</span></h4>${ta('res', 3, 'Paper | https://…')}</div>
         <div class="rl-box"><h4>Where it goes in your knowledge base</h4>
-          <label class="l">Title</label><input class="inp" type="text" id="rsTitle" value="${esc(st.title)}">
-          <div class="rl-grid"><div><label class="l">Category</label><select class="inp" id="rsCat">${tax.cats.map((c) => `<option value="${esc(c.id)}" ${c.id === st.category ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
-          <div><label class="l">Subcategory</label><select class="inp" id="rsSub"><option value="">(general)</option>${subsOf(st.category).map((s) => `<option value="${esc(s.id)}" ${s.id === st.subcategory ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-          <div><label class="l">Level</label><select class="inp" id="rsLv"><option value="">(auto)</option>${R.LEVELS.map((l) => `<option ${l === st.level ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-          <div><label class="l">Hashtags</label><input class="inp" type="text" id="rsTags" value="${esc(st.hashtags)}" placeholder="rag, agents"></div></div>
+          <label class="l">Title</label><input class="inp" type="text" data-f="title" value="${esc(st.title)}" ${added ? 'readonly' : ''}>
+          ${propose && !added ? `<div class="rl-ok" style="margin:10px 0"><label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="rsNew" ${st.createNew ? 'checked' : ''}><span><b>✨ New ${r0.newCategory ? 'category' : 'subcategory'} suggested</b> — nothing in your knowledge base fits this well. Create it when you add this.</span></label>
+            ${r0.newCategory ? `<label class="l">New category</label><input class="inp" type="text" data-f="newCat" value="${esc(st.newCat)}">` : ''}${r0.newSub ? `<label class="l">New subcategory${r0.newSub.under ? ' (under ' + esc(r0.newSub.under) + ')' : ''}</label><input class="inp" type="text" data-f="newSub" value="${esc(st.newSub)}">` : ''}
+            <div class="faint" style="font-size:12px;margin-top:6px">It joins your categories (editable under Atlas → ⚙ Categories) and items with its keywords${((r0.newSub || r0.newCategory || {}).keywords || []).length ? ' (' + ((r0.newSub || r0.newCategory).keywords || []).map(esc).join(', ') + ')' : ''} will land there by themselves. Untick it to use the closest existing one below.</div></div>` : ''}
+          <div class="rl-grid"><div><label class="l">${propose && st.createNew && !added ? 'Closest existing category' : 'Category'}</label><select class="inp" id="rsCat" ${added ? 'disabled' : ''}>${tax.cats.map((c) => `<option value="${esc(c.id)}" ${c.id === st.category ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+          <div><label class="l">${propose && st.createNew && !added ? 'Closest existing subcategory' : 'Subcategory'}</label><select class="inp" id="rsSub" ${added ? 'disabled' : ''}><option value="">(general)</option>${subsOf(st.category).map((x) => `<option value="${esc(x.id)}" ${x.id === st.subcategory ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+          <div><label class="l">Level</label><select class="inp" id="rsLv" ${added ? 'disabled' : ''}><option value="">(auto)</option>${R.LEVELS.map((l) => `<option ${l === st.level ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div><label class="l">Hashtags</label><input class="inp" type="text" data-f="hashtags" value="${esc(st.hashtags)}" placeholder="rag, agents" ${added ? 'readonly' : ''}></div></div>
           <div style="margin-top:8px">${p.tags.map((t) => `<span class="rl-tag">#${esc(t)}</span>`).join('')}</div>
           ${p.matched.length ? `<div class="faint" style="font-size:12.5px;margin-top:6px">Will be linked as coming after: ${p.matched.map(esc).join(', ')} (so the course puts it in order).</div>` : '<div class="faint" style="font-size:12.5px;margin-top:6px">No existing item matched its prerequisites; you can link it in the Atlas later.</div>'}</div>
-        <div class="row" style="justify-content:flex-end">${added ? '<span class="rl-ok" style="margin:0;flex:1">✓ Already in your knowledge base.</span><button class="btn" id="rsTiles">Show on tiles</button><button class="btn primary" id="rsOpen">Open in Atlas</button>' : '<button class="btn primary" id="rsAdd">➕ Add to knowledge base</button>'}</div>`;
-      const bind = (sel, fn) => { const e = out.querySelector(sel); if (e) e.onchange = e.oninput = fn; };
-      bind('#rsTitle', (e) => { st.title = e.target.value; }); bind('#rsLv', (e) => { st.level = e.target.value; draw2(); }); bind('#rsTags', (e) => { st.hashtags = e.target.value; });
-      bind('#rsCat', (e) => { st.category = e.target.value; st.subcategory = ''; draw(); }); bind('#rsSub', (e) => { st.subcategory = e.target.value; draw2(); });
-      out.querySelectorAll('[data-k]').forEach((c) => { c.onchange = () => { st.keep[+c.dataset.k] = c.checked; }; });
+        <div class="row" style="justify-content:flex-end;flex-wrap:wrap">${added ? '<span class="rl-ok" style="margin:0;flex:1">✓ Already in your knowledge base. Edit it there from now on.</span><button class="btn" id="rsTiles">Show on tiles</button><button class="btn primary" id="rsOpen">Open in Atlas</button>' : '<button class="btn" id="rsSave">Save my edits</button><button class="btn primary" id="rsAdd">➕ Add to knowledge base</button>'}</div>`;
+      out.querySelectorAll('[data-f]').forEach((e) => { e.oninput = () => { st[e.dataset.f] = e.value; }; });
+      const sel = (q, fn) => { const e = out.querySelector(q); if (e) e.onchange = fn; };
+      sel('#rsLv', (e) => { st.level = e.target.value; }); sel('#rsSub', (e) => { st.subcategory = e.target.value; });
+      sel('#rsCat', (e) => { st.category = e.target.value; st.subcategory = ''; draw(); });
+      sel('#rsNew', (e) => { st.createNew = e.target.checked; draw(); });
+      const sv = out.querySelector('#rsSave'); if (sv) sv.onclick = async () => { const { createNew, ...e } = edits(); await K.patch('instagram', id, { result: { ...r0, ...e, newCategory: createNew ? r0.newCategory : null, newSub: createNew ? r0.newSub : null, _n: 1 }, updated: K.nowIso() }); K.toast('Your edits are saved on the Reel.'); };
       const add = out.querySelector('#rsAdd'); if (add) add.onclick = () => commit();
       const go = (fn) => { const pid = R.safeId('k-reel-', id); K.closeModal(); K.setTab('atlas'); setTimeout(() => fn(pid), 350); };
       const op = out.querySelector('#rsOpen'); if (op) op.onclick = () => go((pid) => api().select(pid, true));
       const ti = out.querySelector('#rsTiles'); if (ti) ti.onclick = () => go(() => api().openFull({ embed: false, about: st.title }));
     };
-    const draw2 = () => { const t = out.querySelector('#rsTags'); const keep = t ? t.value : null; if (keep != null) st.hashtags = keep; const s = out.querySelector('#rsSub'); draw(); };
     async function commit() {
       const k = await addToKb(id, edits()); if (!k.ok) return K.toast(k.err);
-      K.toast('Added to your knowledge base' + (k.plan.matched.length ? ' and linked after ' + k.plan.matched.length + ' prerequisite(s).' : '.') + (k.fetching ? " Fetching the videos' text too." : '')); draw();
+      K.toast('Added to your knowledge base' + (k.created.cat ? ' · new category “' + k.created.cat + '”' : '') + (k.created.sub ? ' · new subcategory “' + k.created.sub + '”' : '') + (k.plan.matched.length ? ' · linked after ' + k.plan.matched.length + ' prerequisite(s)' : '') + (k.fetching ? " · fetching the videos' text" : '') + '.'); showResult(id, out, form);
     }
     draw();
   }
@@ -261,6 +291,6 @@
     body.querySelectorAll('[data-done]').forEach((b) => b.onclick = () => { const it = ((AT() && AT().items) || []).find((x) => x.id === b.dataset.done); if (!it || !api()) return; const done = it.meta.status === 'done'; api().edit(it.id, { meta: { ...it.meta, status: done ? 'active' : 'done', progress: done ? Math.min(it.meta.progress, 99) : 100 } }); paint(); });
   }
 
-  window.LGReelsUI = { smartCapture, runResearch, addToKb, interceptCapture: (text) => { const p = R.classifyPaste(text); if (!p || !p.pure) return false; smartCapture(text); return true; }, openResearch, openCourse, closeCourse, onGraph, saveReel, handleShare, course: (tags) => R.buildCourse((AT() && AT().items) || [], { tags: tags || [], taxonomy: AT() && AT().tax }) };
+  window.LGReelsUI = { smartCapture, runResearch, addToKb, normalizedResult, interceptCapture: (text) => { const p = R.classifyPaste(text); if (!p || !p.pure) return false; smartCapture(text); return true; }, openResearch, openCourse, closeCourse, onGraph, saveReel, handleShare, course: (tags) => R.buildCourse((AT() && AT().items) || [], { tags: tags || [], taxonomy: AT() && AT().tax }) };
   setTimeout(() => { handleShare().catch((e) => K.toast('Could not open the shared Reel: ' + (e && e.message))); }, 1500);
 })();

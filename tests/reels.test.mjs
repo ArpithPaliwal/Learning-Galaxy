@@ -153,3 +153,41 @@ test('toVideoPlan: one item under "Saved videos", stable id, no duplicates, noti
   assert.equal(R.toVideoPlan(p, {}, []).create[1].title, 'YouTube video', 'no title from YouTube -> a plain name, not an empty one');
   assert.ok(R.SOURCE_TAGS.includes('youtube'));
 });
+
+test('the prompt shows the AI what the knowledge base holds and lets it propose a new subcategory or category only when nothing fits', () => {
+  const a = mk('Attention', { meta: { domain: 'llm' } }), l = mk('LoRA', { meta: { domain: 'llm' } }), s = mk('Sharding', { meta: { domain: 'sd-data' } });
+  const ctx = R.kbContext([a, l, s], null); assert.match(ctx, /KNOWLEDGE BASE TODAY \(3 items/); assert.match(ctx, /LLMs & transformers \(2: Attention, LoRA\)/); assert.match(ctx, /Databases & storage \(1: Sharding\)/); assert.ok(ctx.length <= 1500);
+  assert.ok(R.kbContext(Array.from({ length: 300 }, (_, i) => mk('Topic number ' + i, { meta: { domain: 'llm' } })), null).length <= 1500, 'always short');
+  const u = R.researchMessages({ reel: { url: 'https://www.instagram.com/reel/a/' }, items: [a, l, s] }).find((x) => x.role === 'user').content;
+  assert.match(u, /YOUR KNOWLEDGE BASE TODAY/); assert.match(u, /"new_subcategory"/); assert.match(u, /ALWAYS fill "category" and "subcategory"/); assert.match(R.formatText(null, [a]), /KNOWLEDGE BASE TODAY/);
+});
+test('parseResearch reads a proposed new subcategory/category, ignores one that already exists, and does not call it a guess', () => {
+  const base = { title: 'Quantum RAG', summary: 'x', takeaways: ['y'], category: 'AI', subcategory: 'LLMs & transformers' };
+  const p = R.parseResearch({ ...base, new_subcategory: { name: 'Quantum ML', under: 'ai', keywords: ['Quantum', 'qubit', '!'] } }); const r = p.result;
+  assert.deepEqual(r.newSub, { name: 'Quantum ML', under: 'AI', keywords: ['quantum', 'qubit'] }); assert.equal(r.newCategory, null); assert.equal(r.category, 'c-ai');
+  const nc = R.parseResearch({ ...base, category: 'Wizardry', subcategory: '', new_category: { name: 'Robotics', keywords: ['robot'] }, new_subcategory: { name: 'Manipulation', under: 'Robotics' } });
+  assert.equal(nc.result.newCategory.name, 'Robotics'); assert.equal(nc.result.newSub.under, 'Robotics'); assert.ok(!nc.problems.some((x) => /guessed/.test(x)));
+  const dup = R.parseResearch({ ...base, new_subcategory: { name: 'Deep learning', under: 'AI' } }).result; assert.equal(dup.newSub, null); assert.equal(dup.subcategory, 'dl', 'already exists -> use it');
+  assert.equal(R.parseResearch({ ...base, new_category: 'x' }).result.newCategory, null, 'too short a name is not a category');
+  assert.equal(R.parseResearch({ ...base, new_category: 'Robotics' }).result.newCategory.name, 'Robotics', 'a bare string is accepted');
+});
+test('applyNewTaxonomy adds the subcategory/category once, with unique ids and an unused colour, without touching the input', () => {
+  const tax = K.taxonomy(null), before = JSON.stringify(tax.cats);
+  const t1 = R.applyNewTaxonomy({ category: 'c-ai', newSub: { name: 'Quantum ML', under: 'AI', keywords: ['quantum'] } }, tax);
+  assert.equal(t1.changed, true); assert.equal(JSON.stringify(tax.cats), before); assert.equal(t1.category, 'c-ai'); assert.equal(t1.subcategory, 'quantum-ml'); assert.deepEqual(t1.created, { sub: 'Quantum ML' });
+  assert.deepEqual(t1.cats.find((c) => c.id === 'c-ai').subs.at(-1), { id: 'quantum-ml', name: 'Quantum ML', keywords: ['quantum'] });
+  const tax2 = K.taxonomy({ cats: t1.cats }); assert.equal(R.applyNewTaxonomy({ category: 'c-ai', newSub: { name: 'quantum ml', under: 'AI' } }, tax2).changed, false, 'second time: nothing new');
+  const t2 = R.applyNewTaxonomy({ category: 'c-other', newCategory: { name: 'Robotics', keywords: ['robot'] }, newSub: { name: 'Manipulation', under: 'Robotics' } }, tax);
+  assert.deepEqual(t2.created, { cat: 'Robotics', sub: 'Manipulation' }); const rc = t2.cats.find((c) => c.name === 'Robotics'); assert.equal(rc.id, 'c-robotics'); assert.ok(!tax.cats.some((c) => c.color.toUpperCase() === rc.color.toUpperCase()), 'a colour no category has yet'); assert.ok(['#B48CFF', '#FF7AC8'].includes(rc.color.toUpperCase()), 'furthest in hue from blue/red/teal/sky/lime/yellow: purple or pink, got ' + rc.color); assert.equal(t2.category, 'c-robotics'); assert.equal(t2.subcategory, 'manipulation');
+  const only = R.applyNewTaxonomy({ category: 'c-ai', newCategory: { name: 'Robotics' } }, tax); assert.equal(only.forceCategory, true); assert.equal(only.subcategory, '');
+  const clash = R.applyNewTaxonomy({ category: 'c-ai', newSub: { name: 'Ai', under: 'Career' } }, tax); assert.notEqual(clash.subcategory, 'ai', 'never reuses an existing id');
+  // a stored taxonomy built from the result is accepted by the real taxonomy loader and the items classify into it
+  const real = K.taxonomy({ cats: t2.cats }); const it = K.makeItem({ title: 'Arm grasping', meta: { domain: t2.subcategory } }, { now: 1 }); assert.equal(K.classify([it], it, real).subName, 'Manipulation'); assert.equal(K.classify([it], it, real).catName, 'Robotics');
+  const kw = K.makeItem({ title: 'quantum circuits for ML' }, { now: 1 }); assert.equal(K.classify([kw], kw, K.taxonomy({ cats: t1.cats })).subName, 'Quantum ML', 'the keywords catch later items by themselves');
+});
+test('blankResult: an editable starting point when the AI cannot identify a link; a manual result is labelled as written by hand', () => {
+  const b = R.blankResult({ title: 'Docker networking tricks', caption: 'bridge vs host network in docker', resources: [{ label: 'Docs', url: 'https://docs.docker.com/network/' }, { label: 'bad', url: 'nope' }] }, null);
+  assert.equal(b.engine, 'manual'); assert.equal(b.category, 'c-cloud'); assert.equal(b.subcategory, 'containers'); assert.equal(b.resources.length, 1); assert.equal(b.summary, 'bridge vs host network in docker');
+  const plan = R.toAtlasPlan({ id: 'ig-x', url: 'https://www.instagram.com/reel/x/' }, { ...b, takeaways: ['host mode skips NAT'] }, []); assert.match(plan.create[1].notes, /written by hand/); assert.doesNotMatch(plan.create[1].notes, /AI model/); assert.equal(plan.create[1].meta.domain, 'containers');
+  assert.equal(R.toAtlasPlan({ id: 'ig-y', url: 'https://www.instagram.com/reel/y/' }, { ...b, subcategory: '', category: 'c-robotics', forceCategory: true }, []).create[1].meta.domain, 'c-robotics');
+});
