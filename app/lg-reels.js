@@ -144,12 +144,12 @@
     const q = new URLSearchParams(location.search); if (!(q.has('url') || q.has('text') || q.has('title'))) return;
     const text = [q.get('title'), q.get('text'), q.get('url')].filter(Boolean).join(' ');
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* ignore */ }
-    if (!(await smartCapture(text, { shared: true, title: q.get('title') }))) K.toast('That share did not contain an Instagram or YouTube link.');
+    if (!(await smartCapture(text, { shared: true, title: q.get('title') })) && !(window.LGSitesUI && await window.LGSitesUI.capture(text))) K.toast('That share did not contain a link I can save.');
   }
   /* paste anywhere (not inside a text box) */
   document.addEventListener('paste', (e) => {
     const t = e.target; if (t && t.closest && t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]')) return;
-    const txt = (e.clipboardData && e.clipboardData.getData('text')) || ''; if (!R.classifyPaste(txt)) return; e.preventDefault(); smartCapture(txt);
+    const txt = (e.clipboardData && e.clipboardData.getData('text')) || ''; if (!R.classifyPaste(txt)) { const W = window.LGSitesUI; if (W && W.intercept(txt)) e.preventDefault(); return; } e.preventDefault(); smartCapture(txt);
   });
   /* the visible paste button + the automatic switch, at the top of Reels & Clips */
   K.renderers.push(function reelsBar() {
@@ -291,6 +291,6 @@
     body.querySelectorAll('[data-done]').forEach((b) => b.onclick = () => { const it = ((AT() && AT().items) || []).find((x) => x.id === b.dataset.done); if (!it || !api()) return; const done = it.meta.status === 'done'; api().edit(it.id, { meta: { ...it.meta, status: done ? 'active' : 'done', progress: done ? Math.min(it.meta.progress, 99) : 100 } }); paint(); });
   }
 
-  window.LGReelsUI = { smartCapture, runResearch, addToKb, normalizedResult, interceptCapture: (text) => { const p = R.classifyPaste(text); if (!p || !p.pure) return false; smartCapture(text); return true; }, openResearch, openCourse, closeCourse, onGraph, saveReel, handleShare, course: (tags) => R.buildCourse((AT() && AT().items) || [], { tags: tags || [], taxonomy: AT() && AT().tax }) };
+  window.LGReelsUI = { smartCapture, runResearch, addToKb, normalizedResult, interceptCapture: (text) => { const p = R.classifyPaste(text); if (!p || !p.pure) return window.LGSitesUI ? window.LGSitesUI.intercept(text) : false; smartCapture(text); return true; }, openResearch, openCourse, closeCourse, onGraph, saveReel, handleShare, course: (tags) => R.buildCourse((AT() && AT().items) || [], { tags: tags || [], taxonomy: AT() && AT().tax }) };
   setTimeout(() => { handleShare().catch((e) => K.toast('Could not open the shared Reel: ' + (e && e.message))); }, 1500);
 })();

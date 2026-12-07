@@ -11,7 +11,7 @@
   'use strict';
 
   /** What a link's `text` is: real captions, YouTube's auto captions, only the page description, or nothing available (so it is not retried). */
-  const TEXT_KINDS = ['captions', 'auto captions', 'description', 'none'];
+  const TEXT_KINDS = ['captions', 'auto captions', 'description', 'none', 'page'];
   const TYPES = ['area', 'topic', 'concept', 'resource', 'project', 'note'];
   const STATUSES = ['idea', 'active', 'paused', 'done'];
   const ID_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
@@ -255,7 +255,7 @@
       let snippet = '';
       if (noteHit) { const i = Math.max(0, notes.indexOf(words.find((w) => notes.includes(w)))); snippet = (i > 40 ? '…' : '') + it.notes.slice(Math.max(0, i - 40), i + 100).replace(/\s+/g, ' '); }
       const vOnly = videoHit ? words.find((x) => !title.includes(x) && !notes.includes(x) && vtxt.includes(x)) : null; // a word that only the video says
-      if ((!snippet || vOnly) && videoHit) for (const l of it.links) { const t = ((l.desc || '') + ' ' + (l.text || '')), lo = t.toLowerCase(), w = vOnly || words.find((x) => lo.includes(x)); if (!w || !lo.includes(w)) continue; const i = lo.indexOf(w); snippet = '🎬 ' + (l.label || 'video') + ': ' + (i > 40 ? '…' : '') + t.slice(Math.max(0, i - 40), i + 100).replace(/\s+/g, ' '); break; }
+      if ((!snippet || vOnly) && videoHit) for (const l of it.links) { const t = ((l.desc || '') + ' ' + (l.text || '')), lo = t.toLowerCase(), w = vOnly || words.find((x) => lo.includes(x)); if (!w || !lo.includes(w)) continue; const i = lo.indexOf(w); snippet = (l.tk === 'page' ? '🌐 ' : '🎬 ') + (l.label || (l.tk === 'page' ? 'page' : 'video')) + ': ' + (i > 40 ? '…' : '') + t.slice(Math.max(0, i - 40), i + 100).replace(/\s+/g, ' '); break; }
       out.push({ id: it.id, score, titleHit, noteHit, videoHit, snippet });
     }
     out.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
