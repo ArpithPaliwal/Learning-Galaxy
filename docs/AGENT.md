@@ -54,3 +54,7 @@ listening. Errors (blocked mic, no recognition) end talk mode with a clear messa
 recognition (Chrome/Edge, Android Chrome) and speech synthesis, with a watchdog for phones that never report the end of speech.
 
 - `atlas_tiles {about, category, fullscreen}`: open the Tiles map showing everything about a subject (by meaning) plus its connections, e.g. “open everything about fine tuning in full screen”.
+
+## MCP and REST (Claude, ChatGPT and other assistants)
+
+The same tool registry is also served as an MCP server (`/api/mcp` on Netlify, or the local stdio `scripts/galaxy-mcp.mjs`) and as a REST API with a generated OpenAPI document (`/api/v1/*`), so Claude.ai, Claude Desktop, Claude Code and any other assistant can operate the Galaxy. The tool list is generated from the registry, so every tool added here appears there automatically. Setup, keys and security model: `docs/MCP.md`.
