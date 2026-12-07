@@ -3,6 +3,11 @@
   publish = "dist"
   functions = "netlify/functions"
 
+[build.environment]
+  # SUPABASE_URL is public by design (the browser app needs it in config.js). Without this, Netlify's secrets scan fails the build
+  # because it finds that value in the output. The service key and GALAXY_API_KEY are never in the repo or the build.
+  SECRETS_SCAN_OMIT_KEYS = "SUPABASE_URL"
+
 [[headers]]
   for = "/sw.js"
   [headers.values]
