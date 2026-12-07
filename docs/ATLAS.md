@@ -24,8 +24,21 @@ Learning Galaxy is the **source of truth**. Notion is a **one-way, export-friend
 ## Notion mirror (always on, one-way, server-side)
 Runs in **GitHub Actions** (`.github/workflows/notion-mirror.yml` → `scripts/notion-mirror.mjs`): every 15 minutes, shortly after you edit
 (the app asks for a run when a GitHub token is set in ⚡ App → Builder), from Atlas → ⋯ → *Mirror now*, and from Actions → Run workflow.
-- Writes only into a **new child page** of “Arpith's Learning Galaxy Book” named **“Galaxy Atlas (mirror)”** (database “Galaxy Atlas items”).
-  The Book's own content is never edited. Rows are matched by `Galaxy ID`, so re-running updates instead of duplicating.
+- Writes only into one child page of “Arpith's Learning Galaxy Book”: the **Galaxy** hub (earlier versions called it “Galaxy Atlas (mirror)”; it is renamed in
+  place, nothing is moved or duplicated). The Book's own content is never edited. The hub is organised like a small library:
+
+  ```
+  Galaxy                   Start here (stats + how to read it) · the "All items" database · three generated pages
+  ├─ All items             every Atlas item as one row with its full notes, links, IDs (the exportable data layer)
+  ├─ Books                 one book per category (AI, System design, Cloud & DevOps, …)
+  │   └─ <Book> (n)        one chapter per subcategory (LLMs & transformers, Agents · RAG · prompting, …)
+  │       └─ <Chapter> (n) items grouped by area: status icon, link to the item's page, progress, one-line summary
+  ├─ Index                 every item A–Z with its book › chapter
+  └─ Export guide          how to download everything from Notion and rebuild the tree from the columns
+  ```
+  Books/chapters follow the categories you manage in Atlas → ⚙ Categories. Generated pages (`scripts/lib/notion-books.mjs`) are found by a stable key (title
+  without the “(n)” count), carry a grey `rev` marker in their first callout and are rewritten only when their content changes, so a quiet run writes nothing.
+  A category that becomes empty keeps its page, marked empty; nothing generated is ever deleted.
 - Each row has plain export-friendly columns — `Galaxy ID`, `Parent ID`, `Path`, `Relations (label>ID)`, `Notes`, `Links`, `Status`,
   `Progress`, `Tags`, `Pinned`, `Updated` — plus Notion relations `Parent` and `Related`, so the structure survives CSV/Markdown export
   (Notion: ••• → Export) and can be rebuilt from IDs.
@@ -46,7 +59,7 @@ Runs in **GitHub Actions** (`.github/workflows/notion-mirror.yml` → `scripts/n
 
 ## Tests
 `tests/knowledge.test.mjs` (creation, nesting, cycles, cross-links, search, editing, import/export, offline changes, two-device sync),
-`tests/notion-mirror.test.mjs` (idempotence, structure, Book untouched, archive, dry run, batching) and `tests/notion-sync-runner.test.mjs`
+`tests/notion-mirror.test.mjs` (idempotence, structure, Book untouched, archive, dry run, batching), `tests/notion-books.test.mjs` (books/chapters/index/guide, rename of the old section, no deletes, Notion block limits) and `tests/notion-sync-runner.test.mjs`
 (the Actions runner: batching, status doc, redaction, dry mode, workflow wiring).
 Run `npm run check && npm test && npm run build`.
 

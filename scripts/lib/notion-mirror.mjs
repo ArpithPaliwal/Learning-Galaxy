@@ -1,17 +1,22 @@
 // Galaxy → Notion mirror (ONE-WAY). Pure orchestration over an injected Notion client, so it is unit-testable with a fake.
 // Contract:
 //  - Learning Galaxy is the source of truth; nothing is ever read back from Notion into Galaxy.
-//  - Everything is written into ONE new child page of "Arpith's Learning Galaxy Book" ("Galaxy Atlas (mirror)").
-//    The Book's existing blocks/pages are never edited, moved or deleted.
+//  - Everything is written into ONE child page of "Arpith's Learning Galaxy Book": the "Galaxy" hub (earlier name: "Galaxy Atlas (mirror)").
+//    The Book's existing blocks/pages are never edited, moved or deleted. Inside the hub: the "All items" database (this file) and the
+//    generated Books / Index / Export guide pages (notion-books.mjs).
 //  - One Notion database page per Galaxy item, matched by the stable Galaxy ID (idempotent: re-running updates, never duplicates).
 //  - Parent/relationship info is stored twice: as Notion relations (nice in Notion) AND as plain text columns
 //    (Galaxy ID, Parent ID, Path, "Relations (label>ID)") so the tree can be rebuilt from a CSV/Markdown export alone.
 //  - Items deleted in Galaxy are flagged "Archived in Galaxy" in Notion, never deleted.
 import { createHash } from 'node:crypto';
 import core from '../../app/lg-knowledge-core.js';
+import { syncBooks } from './notion-books.mjs';
 
-export const SECTION_TITLE = 'Galaxy Atlas (mirror)';
-export const DB_TITLE = 'Galaxy Atlas items';
+export const SECTION_TITLE = 'Galaxy';
+export const DB_TITLE = 'All items';
+// earlier versions used these names; they are still found and renamed in place (no duplicate section, no data moved)
+export const LEGACY_SECTION_TITLE = 'Galaxy Atlas (mirror)';
+export const LEGACY_DB_TITLE = 'Galaxy Atlas items';
 export const NOTION_VERSION = '2022-06-28';
 const BOOK_TITLE = "arpith's learning galaxy book";
 const norm = (s) => String(s || '').toLowerCase().replace(/[\u2018\u2019\u02bc`]/g, "'").replace(/\s+/g, ' ').trim();
@@ -85,10 +90,10 @@ export async function resolveBook(notion, bookId) {
 async function children(notion, blockId) { const out = []; let cursor; do { const r = await notion.request('GET', `/blocks/${blockId}/children?page_size=100${cursor ? '&start_cursor=' + cursor : ''}`); out.push(...(r.results || [])); cursor = r.has_more ? r.next_cursor : null; } while (cursor); return out; }
 export async function findSection(notion, bookId, sectionTitle = SECTION_TITLE) {
   const kids = await children(notion, bookId);
-  const page = kids.find((b) => b.type === 'child_page' && b.child_page.title === sectionTitle);
+  const page = kids.find((b) => b.type === 'child_page' && b.child_page.title === sectionTitle) || kids.find((b) => b.type === 'child_page' && b.child_page.title === LEGACY_SECTION_TITLE);
   if (!page) return null;
   const inner = await children(notion, page.id);
-  const db = inner.find((b) => b.type === 'child_database' && b.child_database.title === DB_TITLE);
+  const db = inner.find((b) => b.type === 'child_database' && b.child_database.title === DB_TITLE) || inner.find((b) => b.type === 'child_database' && b.child_database.title === LEGACY_DB_TITLE);
   return { sectionId: page.id, dbId: db ? db.id : null };
 }
 const DB_PROPS = () => ({
@@ -112,6 +117,13 @@ export async function ensureSection(notion, bookId, sectionTitle = SECTION_TITLE
   return { sectionId, dbId, created };
 }
 const plain = (arr) => (arr || []).map((x) => x.plain_text || (x.text && x.text.content) || '').join('');
+/** Give a section/database made by an earlier version its current name (rename in place; ids, rows and links stay the same). */
+export async function ensureTitles(notion, sec, sectionTitle = SECTION_TITLE) {
+  const pg = await notion.request('GET', `/pages/${sec.sectionId}`); const t = Object.values(pg.properties || {}).find((x) => x.type === 'title');
+  if (!t || plain(t.title) !== sectionTitle) await notion.request('PATCH', `/pages/${sec.sectionId}`, { icon: { type: 'emoji', emoji: '🌌' }, properties: { title: { title: [{ type: 'text', text: { content: sectionTitle } }] } } });
+  const db = await notion.request('GET', `/databases/${sec.dbId}`);
+  if (plain(db.title) !== DB_TITLE) await notion.request('PATCH', `/databases/${sec.dbId}`, { title: [{ type: 'text', text: { content: DB_TITLE } }] });
+}
 /** Databases created by an earlier version may lack newer columns: add what is missing (never removes or renames anything). */
 export async function ensureColumns(notion, dbId) {
   const db = await notion.request('GET', `/databases/${dbId}`); const have = db.properties || {}; const want = DB_PROPS(); const add = {};
@@ -176,6 +188,7 @@ export async function mirror({ items, notion, bookId, mode = 'sync', maxOps = 10
     return { ...out, counts: { create: plan.create.length, update: plan.update.length + plan.restore.length, archive: plan.archive.length, unchanged: plan.unchanged }, sectionExists: !!(sec && sec.dbId), section: sectionTitle };
   }
   await ensureColumns(notion, sec.dbId);
+  await ensureTitles(notion, sec, sectionTitle);
   const existing = await loadExisting(notion, sec.dbId);
   const plan = buildPlan(items, existing);
   out.url = 'https://www.notion.so/' + sec.sectionId.replace(/-/g, '');
@@ -219,5 +232,8 @@ export async function mirror({ items, notion, bookId, mode = 'sync', maxOps = 10
   out.counts.unchanged = plan.unchanged;
   out.remaining = (plan.create.length - out.counts.create) + (plan.update.length - out.counts.update) + (plan.archive.length - out.counts.archive) + (out.remainingRel || 0);
   delete out.remainingRel;
+  // once every item row exists, (re)build the readable layer: Books > chapters, Index, Export guide, hub intro (changed pages only)
+  out.pages = 0;
+  if (out.remaining === 0) { const b = await syncBooks({ notion, items, pageOf, hubId: sec.sectionId, canWrite: budget, wrote: () => { ops++; } }); out.pages = b.pages; out.written += b.pages; out.remaining += b.remaining; }
   return out;
 }
