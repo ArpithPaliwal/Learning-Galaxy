@@ -5,6 +5,7 @@
 // (GitHub Actions secrets) and are never printed:
 //   SUPABASE_URL, SUPABASE_SERVICE_KEY   same secrets the cloud job already uses
 //   NOTION_TOKEN                         Notion internal-integration secret (the Book page must be shared with it)
+//   (also keeps the readable layer in the Galaxy hub up to date: Books > chapters, Index, Export guide: see scripts/lib/notion-books.mjs)
 //   LG_USER_ID (optional) · NOTION_BOOK_PAGE_ID (optional) · NOTION_SECTION_TITLE (optional) · MODE=dry|sync (default sync)
 // The outcome (counts, time, link or error) is written to the cloud doc `meta/notionSync`, which the Atlas tab shows as a badge.
 import { fileURLToPath } from 'node:url';
@@ -29,23 +30,23 @@ export async function run({ env = process.env, fetchImpl = fetch, log = console.
   const status = { at: new Date().toISOString(), ok: false, mode };
   // Quiet by design: when nothing changed and the last recorded run was fine and recent, don't rewrite the status doc (it would sync to every device).
   const prev = await sb(`/rest/v1/lg_docs?${q}&path=eq.meta/notionSync&select=data`).then((r) => (r && r[0] && r[0].data) || null).catch(() => null);
-  const quiet = () => { const c = status.counts || {}; return status.ok && !(c.create || c.update || c.archive) && prev && prev.ok && Date.now() - Date.parse(prev.at) < 6 * 3600e3; };
+  const quiet = () => { const c = status.counts || {}; return status.ok && !(c.create || c.update || c.archive || c.pages) && prev && prev.ok && Date.now() - Date.parse(prev.at) < 6 * 3600e3; };
   const save = async () => { if (mode === 'sync' && !quiet()) await sb('/rest/v1/lg_docs?on_conflict=user_id,path', { method: 'POST', headers: { prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ user_id: uid, path: 'meta/notionSync', col: 'meta', data: { ...status, updated: new Date().toISOString() }, updated: Date.now(), deleted: false }]) }); };
   try {
     const rows = await sb(`/rest/v1/lg_docs?${q}&col=eq.knowledge&deleted=eq.false&select=path,data,updated&limit=10000`);
     const items = rows.filter((r) => r.data).map((r) => core.normalize({ ...r.data, updated: r.data.updated ?? r.updated }, r.path.split('/')[1]));
     items.taxonomy = await sb(`/rest/v1/lg_docs?${q}&path=eq.meta/atlasTaxonomy&deleted=eq.false&select=data`).then((r) => (r && r[0] && r[0].data) || null).catch(() => null);
     const notion = createNotion(env.NOTION_TOKEN, fetchImpl, sleep ? { sleep } : {});
-    const tot = { create: 0, update: 0, archive: 0, unchanged: 0 }; let out, rounds = 0;
+    const tot = { create: 0, update: 0, archive: 0, unchanged: 0, pages: 0 }; let out, rounds = 0;
     const maxOps = Number(env.MIRROR_MAX_OPS) || 25;
     do {
       out = await mirror({ items, notion, bookId: env.NOTION_BOOK_PAGE_ID, mode, maxOps, deadlineMs: 120000, sectionTitle: env.NOTION_SECTION_TITLE || undefined });
-      for (const k of ['create', 'update', 'archive']) tot[k] += out.counts[k]; tot.unchanged = out.counts.unchanged; rounds++;
+      for (const k of ['create', 'update', 'archive']) tot[k] += out.counts[k]; tot.pages += out.pages || 0; tot.unchanged = out.counts.unchanged; rounds++;
     } while (mode === 'sync' && out.remaining > 0 && rounds < 60);
     Object.assign(status, { ok: out.remaining === 0 || mode === 'dry', counts: mode === 'dry' ? out.counts : tot, remaining: out.remaining, items: items.length, url: out.url || undefined, rounds });
     if (!status.ok) status.error = 'stopped before everything was mirrored; the next run continues';
     await save();
-    log(`Notion mirror ${mode}: ${items.length} items · ${status.counts.create} created · ${status.counts.update} updated · ${status.counts.archive} archived · ${status.counts.unchanged} unchanged · ${out.remaining} left`);
+    log(`Notion mirror ${mode}: ${items.length} items · ${status.counts.create} created · ${status.counts.update} updated · ${status.counts.archive} archived · ${status.counts.pages || 0} book pages written · ${status.counts.unchanged} unchanged · ${out.remaining} left`);
     return { ok: status.ok, code: status.ok ? 0 : 1, status };
   } catch (e) {
     status.error = String(e && e.message || e).replace(/secret_[A-Za-z0-9]+|ntn_[A-Za-z0-9]+|eyJ[A-Za-z0-9._-]+/g, '***').slice(0, 300);
