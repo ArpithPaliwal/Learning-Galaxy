@@ -7,7 +7,7 @@
 import AC from '../../app/lg-agent-core.js';
 
 export const PROTOCOL_VERSION = '2025-03-26';
-export const SUPPORTED_PROTOCOLS = ['2025-03-26', '2024-11-05'];
+export const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 export const DEFAULT_SERVER_INFO = { name: 'learning-galaxy', version: '1.0.0' };
 
 export const DEFAULT_INSTRUCTIONS = `You are connected to Learning Galaxy, the user's personal knowledge base (Atlas tree of notes/topics/resources, Brain topics, tasks).

@@ -127,4 +127,6 @@ async function main() {
   if (cmd === 'step') { const p = AC.parseStep(readFileSync(0, 'utf8')); if (p.kind === 'final') { console.log(JSON.stringify({ ok: true, final: p.text })); return; } if (p.kind !== 'calls') { console.log(JSON.stringify({ ok: false, error: 'FORMAT ERROR: reply with one JSON object {"tool":..,"args":{..}} or {"final":".."}' })); process.exit(1); } const out = []; for (const c of p.calls) { const r = await AC.call(reg, c.tool, c.args || {}, ctx); out.push(r); if (!r.ok) break; } console.log(JSON.stringify(out.length === 1 ? out[0] : out)); return; }
   console.error('usage: catalog | prompt | call <tool> <json> | step (stdin)'); process.exit(2);
 }
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main().catch((e) => { console.log(JSON.stringify({ ok: false, error: String(e.message || e).replace(/eyJ[\w.-]+/g, '***') })); process.exit(1); });
+// import.meta.url is undefined when a bundler emits CommonJS (Netlify functions): only run as a CLI when it is really a file path
+const selfPath = typeof import.meta !== 'undefined' && typeof import.meta.url === 'string' ? fileURLToPath(import.meta.url) : '';
+if (selfPath && process.argv[1] && selfPath === process.argv[1]) main().catch((e) => { console.log(JSON.stringify({ ok: false, error: String(e.message || e).replace(/eyJ[\w.-]+/g, '***') })); process.exit(1); });
