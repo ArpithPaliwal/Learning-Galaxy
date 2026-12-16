@@ -34,8 +34,9 @@
     "source": "github.com/trending (daily)",
     "note": "Agent tooling and skills dominate: Decepticon, context-mode, mattpocock/skills, hermes-agent and superpowers.",
     "repos": [
-      { "name": "BitterSecurity/Decepticon", "desc": "AI agent for autonomous red-team security testing", "lang": "Python", "stars": 15590, "today": 1689, "ai": true, "url": "https://github.com/BitterSecurity/Decepticon" },
-      { "name": "heygen-com/hyperframes", "desc": "Open-source AI video editor driven by coding agents, renders HTML to MP4", "lang": "TypeScript", "stars": 106427, "today": 3188, "ai": true, "url": "https://github.com/heygen-com/hyperframes" },
+      { "name": "BitterSecurity/Decepticon", "desc": "AI agent for autonomous red-team security testing", "lang": "Python", "stars": 17160, "today": 2615, "ai": true, "url": "https://github.com/BitterSecurity/Decepticon" },
+      { "name": "heygen-com/hyperframes", "desc": "Open-source AI video editor driven by coding agents, renders HTML to MP4", "lang": "TypeScript", "stars": 107794, "today": 2126, "ai": true, "url": "https://github.com/heygen-com/hyperframes" },
+      { "name": "jamwithai/production-agentic-rag-course", "desc": "Course on production agentic RAG", "lang": "Python", "stars": 10685, "today": 170, "ai": true, "url": "https://github.com/jamwithai/production-agentic-rag-course" },
       { "name": "mksglu/context-mode", "desc": "Keeps tool output out of coding agents' context windows", "lang": "JavaScript", "stars": 41060, "today": 970, "ai": true, "url": "https://github.com/mksglu/context-mode" },
       { "name": "mattpocock/skills", "desc": "Agent skills for engineers from the author's personal configuration", "lang": "Shell", "stars": 348089, "today": 904, "ai": true, "url": "https://github.com/mattpocock/skills" },
       { "name": "NousResearch/hermes-agent", "desc": "An agent that adapts and improves over time", "lang": "Python", "stars": 272895, "today": 671, "ai": true, "url": "https://github.com/NousResearch/hermes-agent" },
