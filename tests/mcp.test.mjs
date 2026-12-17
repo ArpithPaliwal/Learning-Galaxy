@@ -241,3 +241,17 @@ test('/api/mcp-companion exposes only the tablet tools and its own instructions'
     assert.match(ok.result.content[0].text, /queued/);
   } finally { s.restore(); }
 });
+
+test('COMPANION_API_KEY only reaches companion tools', async () => {
+  const CK = 'companion-only-key-0123456789abcdef';
+  const s = setup({ COMPANION_API_KEY: CK });
+  try {
+    const h = (path, body) => s.h(new Request('https://x.test' + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + CK }, body: JSON.stringify(body || {}) }));
+    const ok = await h('/api/v1/tools/companion_command', { text: 'say hi' });
+    assert.equal(ok.status, 200);
+    const bad = await h('/api/v1/tools/atlas_search', { query: 'x' });
+    assert.equal(bad.status, 403);
+    const mcp = await h('/api/mcp', rpc('tools/list', {}));
+    assert.equal(mcp.status, 403);
+  } finally { s.restore(); }
+});

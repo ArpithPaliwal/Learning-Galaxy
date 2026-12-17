@@ -67,7 +67,12 @@ export async function handleHttp(req, { env = {}, makeReg = defaultMakeReg, limi
     const key = env.GALAXY_API_KEY || '';
     if (key.length < MIN_KEY_LENGTH) return err(503, 'GALAXY_API_KEY not configured');
 
-    const ok = safeEqual(suppliedKey(req, url, isMcp), key);
+    const supplied = suppliedKey(req, url, isMcp);
+    let ok = safeEqual(supplied, key), restricted = false;
+    // Optional second key that can only drive the tablet (companion tools): safe to embed in the public remote/tablet pages.
+    const ckey = env.COMPANION_API_KEY || '';
+    if (!ok && ckey.length >= MIN_KEY_LENGTH && safeEqual(supplied, ckey)) { ok = true; restricted = true; }
+    if (restricted && isMcp && !isCompanion) return err(403, 'This key only works on /api/mcp-companion');
     if (!ok) {
       if (!failLimiter.hit()) return err(429, 'Too many requests', { 'retry-after': '60' });
       return err(401, 'Unauthorized', { 'www-authenticate': 'Bearer' });
@@ -92,11 +97,13 @@ export async function handleHttp(req, { env = {}, makeReg = defaultMakeReg, limi
     // ---- REST (/api/v1/*), Bearer only
     const sub = path.slice('/api/v1'.length).replace(/^\//, '');
     const reg = makeReg(env);
+    if (restricted && !sub.startsWith('tools/')) return err(403, 'This key only calls companion tools');
     if (sub === 'openapi.json') { if (req.method !== 'GET') return err(405, 'Method not allowed'); return json(200, openApiDoc(reg, { serverUrl: url.origin })); }
     if (sub === 'tools') { if (req.method !== 'GET') return err(405, 'Method not allowed'); return json(200, { tools: toolSchemas(reg).map((t) => ({ ...t, group: reg.tools.get(t.name).group })), catalog: AC.catalogLines(reg, {}) }); }
     if (sub.startsWith('tools/')) {
       const name = decodeURIComponent(sub.slice(6));
       if (!reg.tools.has(name)) return err(404, 'Unknown tool: ' + AC.clip(name, 60));
+      if (restricted && reg.tools.get(name).group !== 'companion') return err(403, 'This key only calls companion tools');
       if (req.method !== 'POST') return err(405, 'Use POST with a JSON body of arguments', { allow: 'POST' });
       const text = await body(); if (text === null) return err(413, 'Request too large');
       let args = {};
