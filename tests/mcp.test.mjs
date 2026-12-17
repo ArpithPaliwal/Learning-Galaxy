@@ -232,7 +232,7 @@ test('/api/mcp-companion exposes only the tablet tools and its own instructions'
     const call = (method, params) => s.h(new Request('https://x.test/api/mcp-companion?key=' + KEY, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rpc(method, params)) }));
     const list = await (await call('tools/list', {})).json();
     const names = list.result.tools.map((t) => t.name).sort();
-    assert.deepEqual(names, ['companion_command', 'companion_get', 'companion_task_add', 'companion_task_done', 'companion_tracker_mark']);
+    assert.deepEqual(names, ['companion_apply', 'companion_command', 'companion_get', 'companion_task_add', 'companion_task_done', 'companion_tracker_mark']);
     const init = await (await call('initialize', {})).json();
     assert.match(init.result.instructions, /ONE app: Companion/);
     const bad = await (await call('tools/call', { name: 'atlas_search', arguments: { query: 'x' } })).json();
