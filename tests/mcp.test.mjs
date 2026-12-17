@@ -225,3 +225,19 @@ test('parseEnvFile reads KEY=VALUE lines; the real stdio script works as a subpr
     assert.ok(lines[1].result.tools.length >= 10); assert.ok(!r.stdout.includes('fake-service-key') && !r.stderr.includes('fake-service-key'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('/api/mcp-companion exposes only the tablet tools and its own instructions', async () => {
+  const s = setup();
+  try {
+    const call = (method, params) => s.h(new Request('https://x.test/api/mcp-companion?key=' + KEY, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rpc(method, params)) }));
+    const list = await (await call('tools/list', {})).json();
+    const names = list.result.tools.map((t) => t.name).sort();
+    assert.deepEqual(names, ['companion_command', 'companion_get', 'companion_task_add', 'companion_task_done', 'companion_tracker_mark']);
+    const init = await (await call('initialize', {})).json();
+    assert.match(init.result.instructions, /ONE app: Companion/);
+    const bad = await (await call('tools/call', { name: 'atlas_search', arguments: { query: 'x' } })).json();
+    assert.ok(bad.error, 'atlas tools are not reachable through the companion endpoint');
+    const ok = await (await call('tools/call', { name: 'companion_command', arguments: { text: 'say hello' } })).json();
+    assert.match(ok.result.content[0].text, /queued/);
+  } finally { s.restore(); }
+});

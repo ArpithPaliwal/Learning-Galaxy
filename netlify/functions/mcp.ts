@@ -6,6 +6,6 @@ import { handleHttp } from '../../scripts/lib/galaxy-service.mjs';
 
 declare const process: { env: Record<string, string | undefined> };
 
-export const config = { path: '/api/mcp' };
+export const config = { path: ['/api/mcp', '/api/mcp-companion'] };
 
 export default async (req: Request): Promise<Response> => handleHttp(req, { env: process.env });

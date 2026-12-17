@@ -46,11 +46,20 @@ function suppliedKey(req, url, allowQuery) {
   return '';
 }
 
+/** Companion-only view of the registry: the voice tablet's tools and nothing else (no Atlas, no notes). */
+export const COMPANION_TOOLS = ['companion_get', 'companion_task_add', 'companion_task_done', 'companion_tracker_mark', 'companion_command'];
+export const COMPANION_INSTRUCTIONS = `You are connected to ONE app: Companion, a wall-mounted voice tablet (alarms, routines, tasks, trackers, widgets, YouTube mantras). For every request that came from the tablet, use ONLY these tools: companion_get to read its state, companion_task_add / companion_task_done / companion_tracker_mark for tasks and habits, and companion_command to make the tablet act. companion_command text is run like a spoken command (examples: play mantra, volume 30, sleep timer 20 minutes, set alarm for 6 30 am, create counter water, add milk to groceries, search youtube for om namah shivaya, save this) or spoken aloud with the prefix 'say ', e.g. 'say Good night Arpit'. Do not touch any other app or connector for these requests. The only exception is a request that needs live internet information (news, facts, prices): look it up, then deliver a short answer to the tablet with companion_command 'say ...'. Always finish by confirming on the tablet with a short 'say ...' (max two sentences).`;
+export function companionReg(reg) {
+  const tools = new Map([...reg.tools].filter(([n]) => COMPANION_TOOLS.includes(n)));
+  return { ...reg, tools, names: () => [...tools.keys()] };
+}
+
 export async function handleHttp(req, { env = {}, makeReg = defaultMakeReg, limiter = sharedLimiter, failLimiter = sharedFailLimiter, log } = {}) {
   try {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, '') || '/';
-    const isMcp = path === '/api/mcp';
+    const isCompanion = path === '/api/mcp-companion';
+    const isMcp = path === '/api/mcp' || isCompanion;
     const isApi = path === '/api/v1' || path.startsWith('/api/v1/');
     if (!isMcp && !isApi) return err(404, 'Not found');
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
@@ -76,7 +85,7 @@ export async function handleHttp(req, { env = {}, makeReg = defaultMakeReg, limi
       }
       if (req.method !== 'POST') return err(405, 'Method not allowed', { allow: 'POST, GET, OPTIONS' });
       const text = await body(); if (text === null) return err(413, 'Request too large');
-      const r = await handleRaw(text, { reg: makeReg(env), ctx });
+      const r = await handleRaw(text, isCompanion ? { reg: companionReg(makeReg(env)), ctx, serverInfo: { name: 'companion-tablet', version: '1.0.0' }, instructions: COMPANION_INSTRUCTIONS } : { reg: makeReg(env), ctx });
       return r.body === null ? new Response(null, { status: r.status, headers: CORS }) : json(r.status, r.body);
     }
 
