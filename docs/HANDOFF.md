@@ -105,3 +105,7 @@ User: "radar is good, galaxy isn't; make the whole app the radar theme; make Jar
 - ☤ button in the Jarvis header = Hermes mode (all messages go to the Hermes agent on the PC). Jarvis can also delegate with the `hermes` action.
 - PC side: `scripts/hermes-bridge.mjs`, auto-started at logon by `Startup/Learning Galaxy Hermes bridge.vbs` → `%LOCALAPPDATA%/learning-galaxy/hermes-bridge.cmd`; log `hermes-bridge.log`.
 - Hermes side: API server enabled in `%LOCALAPPDATA%/hermes/.env` (API_SERVER_ENABLED/KEY, 127.0.0.1 only). Needs (1) a Hermes restart to load it and (2) a provider the headless gateway can use (`hermes model`): as of 2026-11-28 only the desktop app had model access, so cron + API server runs fail with blocked_config.
+
+## Mission (2026-12-22)
+- Today shows a destination, the prerequisite route to it as a constellation, and the next stop (learn → recall → lock in). Code: `app/lg-mission-core.js`, `app/lg-mission.js`; see CLAUDE.md.
+- **Rollback point:** git tag `rollback-2026-12-22` (commit `fb82898`), Netlify deploy `6b28c26361d412cd4fe1b5d7`. Fastest: Netlify → Deploys → that deploy → Publish deploy. In git: `git revert` the Mission commit and push. Data needs no rollback: Mission only adds `meta/mission` and normal topic fields.

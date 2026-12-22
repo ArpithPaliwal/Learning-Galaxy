@@ -18,6 +18,7 @@
     { id: 'fullAtlas', open: () => !!$('#knFull') && !$('#knFull').classList.contains('embed'), close: click('#knFx2') },
     { id: 'atlasSearch', open: () => !!$('#knSo.show'), close: click('#knSx') },
     { id: 'atlasCard', open: () => { const h = $('#knHc'); return !!h && h.classList.contains('pin') && h.style.display === 'block'; }, close: click('#knHx') },
+    { id: 'mission', open: () => vis($('#lgMission')), close: () => window.LGMission.close() },
     { id: 'personas', open: () => vis($('#jPersonas')), close: () => { $('#jPersonas').hidden = true; } },
     { id: 'battle', open: () => vis($('#battle')), close: click('#btClose') },
     { id: 'lab', open: () => vis($('#lab')), close: click('#labClose') },
