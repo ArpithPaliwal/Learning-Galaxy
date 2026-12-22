@@ -11,6 +11,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <script>(function(){var t=null;try{t=JSON.parse(localStorage.getItem('lg.app.theme')||'null');}catch(e){}var M={dark:['dark',''],light:['light',''],black:['dark','black'],stark:['dark','stark'],peacock:['dark','peacock'],vrindavan:['light','vrindavan']};var d=document.documentElement,m=M[t];if(m){d.setAttribute('data-theme',m[0]);if(m[1])d.setAttribute('data-skin',m[1]);}else{var h=d.getAttribute('data-theme');d.setAttribute('data-theme',(h==='light'||h==='dark')?h:matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');}})();</script>
 <meta name="color-scheme" content="dark light">
+<script>try{if(localStorage.getItem('lg3.sideMin')==='true')document.documentElement.classList.add('side-min')}catch(e){}</script>
 <script src="config.js"></script>
 <script src="lg-store.js"></script>
 <script src="lg-runtime.js"></script>
@@ -732,6 +733,7 @@ details.acc{border-radius:16px;border-color:rgb(var(--c-acc) / .14);background:r
   <div class="work">
     <header class="top">
       <div class="brand"><span class="rx" aria-hidden="true"></span><span>Learning Galaxy</span></div>
+      <button class="side-btn" id="sideBtn" type="button"></button>
       <nav class="tabs" id="tabs" aria-label="Sections">
         <button data-tab="today" class="on">Today</button>
         <button data-tab="galaxy">Brain</button>
@@ -2632,6 +2634,17 @@ $('#cmdIn').oninput = () => { CMD.i = 0; cmdRender(); };
 $('#cmdIn').onkeydown = e => { if (e.key === 'ArrowDown') { e.preventDefault(); CMD.i = Math.min(CMD.items.length - 1, CMD.i + 1); cmdRender(); } else if (e.key === 'ArrowUp') { e.preventDefault(); CMD.i = Math.max(0, CMD.i - 1); cmdRender(); } else if (e.key === 'Enter') { e.preventDefault(); cmdRun(CMD.i); } else if (e.key === 'Escape') cmdClose(); };
 $('#cmd').onclick = e => { if (e.target.id === 'cmd') cmdClose(); };
 $('#cmdBtn').onclick = cmdOpen;
+/* desktop sidebar: full, or a narrow strip of icons (remembered on this device) */
+function setSide(min, save){
+  document.documentElement.classList.toggle('side-min', min); if (save) LS.set('sideMin', min);
+  const b = $('#sideBtn'), t = (min ? 'Expand' : 'Collapse') + ' sidebar'; b.textContent = min ? '»' : '«'; b.title = t + ' (Ctrl+B)'; b.setAttribute('aria-label', t); b.setAttribute('aria-expanded', String(!min));
+  $$('#tabs button').forEach(x => { x.title = min ? x.textContent : ''; });
+  if (save) setTimeout(() => dispatchEvent(new Event('resize')), 220);
+}
+const sideMin = () => document.documentElement.classList.contains('side-min');
+setSide(LS.get('sideMin', false) === true);
+$('#sideBtn').onclick = () => setSide(!sideMin(), true);
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b' && innerWidth > 1100 && !e.target.closest?.('input,textarea,select,[contenteditable]')) { e.preventDefault(); setSide(!sideMin(), true); } });
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#cmd').hidden ? cmdOpen() : cmdClose(); } });
 
 /* ============ boot ============ */

@@ -257,6 +257,27 @@ details.acc{border-radius:var(--r-md);background:var(--panel);overflow:hidden}
   #settingsBtn::after{content:"Settings"}
   .top .right .clock{font-size:12.5px}
 }
+/* desktop: the sidebar folds to a strip of icons (html.side-min, set by #sideBtn or Ctrl+B) */
+.side-btn{display:none}
+@media (min-width:1101px){
+  .top,.work{transition:width .2s ease,padding .2s ease}
+  .side-btn{display:grid;place-items:center;position:absolute;right:12px;top:20px;width:34px;height:34px;border:0;border-radius:10px;background:none;color:var(--fg-2);font:18px/1 var(--f-body);cursor:pointer}
+  .side-btn:hover{background:var(--panel);color:var(--fg)}
+  .brand{padding-right:36px}
+  html.side-min .work{padding-left:72px}
+  html.side-min .top{width:72px;padding-inline:12px}
+  html.side-min .brand{padding:4px 0;justify-content:center}
+  html.side-min .brand span:not(.rx),html.side-min .top .clock{display:none}
+  html.side-min .side-btn{position:static;width:100%;flex:none;margin-block:-10px}
+  html.side-min .tabs button{font-size:0;gap:0;padding:14px 0;justify-content:center}
+  html.side-min .top .right .iconbtn{padding:0;gap:0;justify-content:center}
+  html.side-min .top .right .iconbtn::after{content:none!important}
+  html.side-min .top .right .lg-appbtn{position:relative;width:100%}
+  html.side-min .lg-appbtn .t{font-size:0}
+  html.side-min .lg-appbtn .t::before{content:"⚡";font-size:16px}
+  html.side-min .lg-appbtn .lg-dot{position:absolute;top:5px;right:7px}
+}
+@media (prefers-reduced-motion:reduce){.top,.work{transition:none}}
 /* tablet: keep the top bar on one line */
 @media (min-width:641px) and (max-width:1100px){ .clock{display:none} .top .right .lg-appbtn .t{display:none} .top{flex-wrap:nowrap} .brand span{display:none} }
 @media (max-width:640px){ .stats{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;gap:8px} .stat{min-width:0;padding:10px 12px} .stat b{font-size:20px} .stat span{font-size:11.5px} html,body{overflow-x:hidden} }
