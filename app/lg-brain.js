@@ -348,6 +348,7 @@
         <button class="btn small" id="bdTb">Teach back</button><button class="btn small" id="bdBt">⚔ Sim</button><button class="btn small" id="bdFocus">◷ Focus</button>
         <button class="btn small" id="bdCourse">▶ Course</button><button class="btn small" id="bdAsk">Ask ${esc(K.aiName ? K.aiName() : 'Jarvis')}</button><button class="btn small" id="bdPath">${B.path ? 'Neighbours' : 'Show path'}</button>
       </div>
+      ${window.LGGuide ? window.LGGuide.card(t.id) : ''}
       <div class="bd-links">
         <div><span class="label">Learn first</span>${chipList(t.prereqs, 'prereqs')}<input class="inp bd-add" list="bdAll" data-add="prereqs" placeholder="+ prerequisite"></div>
         <div><span class="label">Related</span>${chipList(t.related, 'related')}<input class="inp bd-add" list="bdAll" data-add="related" placeholder="+ related"></div>

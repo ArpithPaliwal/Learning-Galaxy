@@ -31,6 +31,8 @@
 <script src="lg-agent.js" defer></script>
 <script src="lg-scenes.js" defer></script>
 <script src="lg-pets.js" defer></script>
+<script src="lg-guide-core.js"></script>
+<script src="lg-guide.js" defer></script>
 <script src="lg-mission-core.js"></script>
 <script src="lg-mission.js" defer></script>
 </head><body>
@@ -1341,9 +1343,9 @@ renderers.push(function courses_(){
       <div class="row" style="margin-top:6px"><button class="btn small" id="cEdit">✎ Edit course</button><button class="btn small" id="cModule">＋ Add module</button><button class="btn small" id="cLesson">＋ Add lesson</button>${p.total ? `<button class="btn primary" id="cSched">Add to my plan</button>` : ''}<button class="btn" id="cAsk">Ask Jarvis about it</button><button class="btn" id="cBattle">⚔ Training sim</button><button class="btn" id="cLab">🧪 Neural Lab</button><button class="btn" id="cAtt">🔍 Attention</button>${c.status === 'failed' ? `<button class="btn" id="cRetry">Find videos again</button>` : ''}<button class="btn ghost" id="cDel">Delete</button></div></div>
     ${busy ? (c.status === 'drafting' ? (window.LG && !LG.ARTIFACT ? `<div class="status"><span class="spin"></span><span>Claude is writing this course through GitHub (usually 5–10 minutes). ${c.requestUrl && !c.requestNo ? `<a href="${esc(safeUrl(c.requestUrl))}" target="_blank" rel="noopener">Open the request on GitHub</a> and press Submit new issue if you have not yet. ` : ''}It also gets written at the next morning run.</span></div>` : `<div class="status"><span class="spin"></span><span>Jarvis is drafting the syllabus…</span></div>`) : m.courseTriggerId ? `<div class="status"><span class="spin"></span><span>Claude is finding the real YouTube videos and writing notes. This takes about 5–10 minutes after you create a course, or happens at the next morning run. Until then, each slot links to a YouTube search.</span></div>` : `<div class="status"><span>Each slot below opens a YouTube search for that lesson. Automatic video finding is not switched on yet.</span></div>`) : ''}
     ${c.status === 'failed' && c.error ? `<div class="status" style="border-color:var(--crit)">${esc(c.error)}</div>` : ''}
-    ${(c.outcomes||[]).length ? `<div class="card" style="margin-top:14px"><div class="label">After this course you can</div><ul style="margin:8px 0 0;padding-left:20px">${c.outcomes.map(o => `<li>${esc(o)}</li>`).join('')}</ul></div>` : ''}
+    ${c.track && window.LGGuide ? LGGuide.trackNote(c.track) : ''}${(c.outcomes||[]).length ? `<div class="card" style="margin-top:14px"><div class="label">After this course you can</div><ul style="margin:8px 0 0;padding-left:20px">${c.outcomes.map(o => `<li>${esc(o)}</li>`).join('')}</ul></div>` : ''}
     ${(c.modules||[]).map((mo, mi) => `<div class="mod"><h4><span class="n">${pad(mi+1)}</span>${esc(mo.t)}</h4>${mo.goal ? `<p>${esc(mo.goal)}</p>` : ''}
-      ${(mo.videos||[]).map(v => { const url = safeUrl(v.url) || ytSearch(v.q); const videoId=v.id||ytId(url); const real=!!videoId; return `<div class="vid ${v.done ? 'done' : ''}">
+      ${(mo.videos||[]).map(v => { const url = safeUrl(v.url) || ytSearch(v.q); const videoId=v.id||ytId(url); const real=!!videoId||!!v.fixed; return `<div class="vid ${v.done ? 'done' : ''}">
         <a class="play" href="${esc(url)}" target="_blank" rel="noopener" aria-label="Open on YouTube">▶</a>
         <div style="min-width:0">${resourceThumbnail(url, videoId, real ? (v.title||v.q) : v.q, 'video')}<div class="vt"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(real ? (v.title||v.q) : v.q)}</a></div>
           <div class="vm">${real ? esc([v.channel, v.dur].filter(Boolean).join(' · ')) : 'YouTube search · ~'+fmtMin(v.min)}</div>

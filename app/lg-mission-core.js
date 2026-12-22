@@ -44,10 +44,11 @@
     return /^[\w-]{10,}$/.test(list || '') ? base + 'videoseries?list=' + list + '&rel=0' : '';
   }
 
-  /** Lesson material for a topic: its own resources + links on the Atlas items that point at it. Playable first, no repeats. */
-  function lessons(topic, atlas) {
+  /** Lesson material for a topic: `first` (the study guide's picks), then its own resources + links on the Atlas items that point at it. Playable first, no repeats. */
+  function lessons(topic, atlas, first = []) {
     const seen = new Set(), all = [];
-    const add = (l) => { const url = String((l && l.url) || ''); if (!/^https?:\/\//.test(url) || seen.has(url)) return; seen.add(url); all.push({ url, label: String(l.label || url), embed: embed(url) }); };
+    const add = (l) => { const url = String((l && l.url) || ''); if (!/^https?:\/\//.test(url) || seen.has(url)) return; seen.add(url); all.push({ url, label: String(l.label || url), embed: l.ext ? '' : embed(url) }); };
+    first.forEach(add);
     for (const i of atlas) if (i.topicRef === topic.id) (i.links || []).forEach(add);
     (topic.resources || []).forEach(add);
     return [...all.filter((l) => l.embed), ...all.filter((l) => !l.embed)];

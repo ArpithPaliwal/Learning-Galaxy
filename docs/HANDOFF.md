@@ -109,3 +109,9 @@ User: "radar is good, galaxy isn't; make the whole app the radar theme; make Jar
 ## Mission (2026-12-22)
 - Today shows a destination, the prerequisite route to it as a constellation, and the next stop (learn → recall → lock in). Code: `app/lg-mission-core.js`, `app/lg-mission.js`; see CLAUDE.md.
 - **Rollback point:** git tag `rollback-2026-12-22` (commit `fb82898`), Netlify deploy `6b28c26361d412cd4fe1b5d7`. Fastest: Netlify → Deploys → that deploy → Publish deploy. In git: `git revert` the Mission commit and push. Data needs no rollback: Mission only adds `meta/mission` and normal topic fields.
+
+
+## Study guide (2026-12-22)
+- 111 topics have a guide: what to know first, one place to start, then folded extras and Udemy courses. 8 ready-made tracks in Courses. Data: `app/study-guide.json`; see CLAUDE.md.
+- Links were checked on 2026-12-22 (YouTube oEmbed). Udemy ratings and hours are snapshots from the same week.
+- **Rollback point:** git tag `rollback-before-study-guide`. In git: `git revert` the Study guide commit and push. Data needs no rollback: only courses the learner adds from a track are new.

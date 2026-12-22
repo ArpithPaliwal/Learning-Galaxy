@@ -97,9 +97,10 @@
     over.hidden = false; document.documentElement.style.overflow = 'hidden'; learn(t, 0); $('#msX').focus();
   }
   function learn(t, pick) {
-    const ls = M.lessons(t, C('knowledge').values()), cur = ls[pick] && ls[pick].embed ? ls[pick] : null;
-    frame(t, 1, `<div class="dim">${esc(t.why || '')}</div>${cur ? `<iframe class="ms-vid" src="${esc(cur.embed)}" title="${esc(cur.label)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>` : ''}
-<div class="ms-les">${ls.map((l, i) => (l.embed ? `<button data-l="${i}" class="${i === pick ? 'on' : ''}">▶ ${esc(l.label)}</button>` : `<a href="${esc(l.url)}" target="_blank" rel="noopener">↗ ${esc(l.label)}</a>`)).join('') || `<a href="https://www.youtube.com/results?search_query=${encodeURIComponent(t.title + ' explained')}" target="_blank" rel="noopener">↗ No lesson saved here yet. Search YouTube for “${esc(t.title)}”</a>`}</div>
+    const sg = window.LGGuide, know = sg ? sg.know(t.id) : '', ls = M.lessons(t, C('knowledge').values(), sg ? sg.links(t.id) : []), cut4 = Math.max(4, pick + 1), cur = ls[pick] && ls[pick].embed ? ls[pick] : null;
+    const rows = ls.map((l, i) => (l.embed ? `<button data-l="${i}" class="${i === pick ? 'on' : ''}">▶ ${esc(l.label)}</button>` : `<a href="${esc(l.url)}" target="_blank" rel="noopener">↗ ${esc(l.label)}</a>`));
+    frame(t, 1, `<div class="dim">${esc(t.why || '')}</div>${know ? `<div><b>Know first:</b> ${esc(know)}</div>` : ''}${cur ? `<iframe class="ms-vid" src="${esc(cur.embed)}" title="${esc(cur.label)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>` : ''}
+<div class="ms-les">${rows.slice(0, cut4).join('') + (rows.length > cut4 ? `<details><summary class="dim" style="cursor:pointer;padding:10px 0">${rows.length - cut4} more</summary><div class="ms-les">${rows.slice(cut4).join('')}</div></details>` : '') || `<a href="https://www.youtube.com/results?search_query=${encodeURIComponent(t.title + ' explained')}" target="_blank" rel="noopener">↗ No lesson saved here yet. Search YouTube for “${esc(t.title)}”</a>`}</div>
 <div class="ms-row"><button class="btn primary" id="msRec">I'm ready to recall it</button><button class="btn" id="msFoc">◷ Focus timer</button><button class="btn" id="msEd">Open topic</button></div>`);
     $$('[data-l]', over).forEach((b) => { b.onclick = () => learn(t, +b.dataset.l); });
     $('#msRec').onclick = () => recall(t); $('#msFoc').onclick = () => { close(); K.focusPicker(t.title, '', 25); }; $('#msEd').onclick = () => { close(); window.LGBrain.open(t.id); };

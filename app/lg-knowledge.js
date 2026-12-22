@@ -352,9 +352,10 @@
     const topic = x.topicRef ? C('topics').get(x.topicRef) : null; const topics = [...C('topics').values()].filter((t) => !t.hidden).sort((a, b) => String(a.title).localeCompare(String(b.title)));
     const nlinks = Core.urlsIn(x.notes).filter((u) => !x.links.some((l) => l.url === u));
     const inc = Core.incoming(A.items, x.id);
+    const guide = window.LGGuide ? window.LGGuide.card(x.topicRef, x.id) : '';
     p.innerHTML = `<div class="kn-ph"><b>Item</b><button class="b sm" id="knStar" title="Pin">${x.meta.pinned ? '★' : '☆'}</button><button class="b sm" id="knChild">＋ Child</button><button class="b sm dng" id="knDel">Delete</button></div>
 <div class="kn-sec"><div class="kn-crumb">${Core.pathOf(A.items, x.id).map((a) => `<a data-go="${esc(a.id)}">${esc(a.title)}</a>`).join(' › ')}</div>
- <div style="font-size:11px;color:var(--fg-3)">ID <code>${esc(x.id)}</code> · stable; never changes when moved or renamed</div>
+ <div style="font-size:11px;color:var(--fg-3)">ID <code>${esc(x.id)}</code> · stable; never changes when moved or renamed</div>${guide}
  <label class="kn-l">Title</label><input id="knT" value="${esc(x.title)}" maxlength="300">
  <div class="kn-row"><div style="flex:1"><label class="kn-l">Type</label><select id="knTy">${Core.TYPES.map((k) => `<option value="${k}" ${x.type === k ? 'selected' : ''}>${TYPE_NAME[k]}</option>`).join('')}</select></div><div style="flex:1"><label class="kn-l">Status</label><select id="knSt">${Core.STATUSES.map((s) => `<option ${x.meta.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
  <label class="kn-l">Category › subcategory</label><select id="knDom"><option value="">Auto — ${esc(clsName(Core.classify(A.map, { ...x, meta: { ...x.meta, domain: '' } }, A.tax)))}</option>${A.tax.cats.map((c) => `<optgroup label="${esc(c.name)}"><option value="${esc(c.id)}" ${x.meta.domain === c.id ? 'selected' : ''}>${esc(c.name)} (whole category)</option>${c.subs.map((y) => `<option value="${esc(y.id)}" ${x.meta.domain === y.id ? 'selected' : ''}>${esc(c.name)} › ${esc(y.name)}</option>`).join('')}</optgroup>`).join('')}</select>
@@ -764,7 +765,7 @@ ${(() => { const sg = Core.suggestLinks(A.items, x.id); return sg.length ? `<div
   function showFp() { const fp = $('#knFp', FS.ov), x = FS.sel && get(FS.sel); if (!x) { fp.hidden = true; FS.ov.classList.remove('hasfp'); return; } const d = { name: clsName(cls(x)) }; const inc = Core.incoming(A.items, x.id);
     FS.ov.classList.add('hasfp'); fp.hidden = false; fp.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><span class="kn-dot" style="background:${colr(x)}"></span><b style="flex:1;min-width:0">${esc(x.title)}</b><button class="b sm" id="knFpx">✕</button></div><div style="font-size:12px;color:var(--fg-3)">${TYPE_NAME[x.type]} · ${esc(d.name)} · ${x.meta.status} · ${x.meta.progress}%</div>
       <div style="font-size:12px">${x.rels.map((r) => `<span class="kn-chip" data-j="${esc(r.to)}"><i>${esc(r.label)}</i> → ${esc((get(r.to) || {}).title || '?')}</span>`).join('')}${inc.map((r) => `<span class="kn-chip" data-j="${esc(r.from)}">${esc((get(r.from) || {}).title || '?')} <i>${esc(r.label)}</i> →</span>`).join('')}</div>
-      ${fdTable(x)}
+      ${window.LGGuide ? window.LGGuide.card(x.topicRef, x.id) : ''}${fdTable(x)}
       <div class="kn-row" style="margin-top:8px"><button class="b pri sm" id="knFpo">Open editor</button><button class="b sm" id="knFpc">＋ Child</button></div>`;
     $('#knFpx', fp).onclick = () => { FS.sel = null; paintFull(); showFp(); if (!FS.jarHidden) drawJar(); }; $('#knFpo', fp).onclick = () => { const id = x.id; FS.close(); select(id, true); }; $('#knFpc', fp).onclick = () => { const it = create({ title: 'New item', type: 'topic', parent: x.id, order: kids(x.id).length }); A.sel = it.id; FS.sel = it.id; layoutFull(false); const pp = FS.pos[x.id]; FS.pos[it.id] = { x: pp.x + 30, y: pp.y + FH + 40 }; drawFull(); centerOn(it.id); toast('Added — open the editor to name it'); };
     fp.querySelectorAll('[data-j]').forEach((c) => c.onclick = () => { FS.sel = c.dataset.j; centerOn(c.dataset.j); showFp(); if (!FS.jarHidden) drawJar(); }); }

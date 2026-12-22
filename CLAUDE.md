@@ -51,6 +51,9 @@ No dependencies, no bundler. Don't add any without a strong reason.
 - `app/lg-knowledge-core.js` + `app/lg-knowledge.js` — the **Atlas** tab (data-tab `atlas`): knowledge system (nested tree, labelled cross-links, 2D/3D graph, cards, search + discovery, capture/Inbox). Synced collection `knowledge`; pure logic is shared with tests and the Notion connector. `scripts/notion-mirror.mjs` (GitHub Action `notion-mirror.yml`, secret `NOTION_TOKEN`) mirrors it one-way into Notion. Details: `docs/ATLAS.md`.
 - `app/lg-mission-core.js` (pure, tested) + `app/lg-mission.js` — **Mission** on Today: destination in `meta/mission` {goal}; the route is the goal's
   prerequisites in order; each stop is learn → recall → lock in, and writes the topic's `status`, `srs`, `cards`, `log` (`mission-got|shaky|no`).
+- `app/study-guide.json` + `app/lg-guide-core.js` (pure, tested) + `app/lg-guide.js` — **Study guide**: per topic {know, start, more, udemy}, shown as one card in the
+  Brain drawer and Atlas panels and first in Mission lessons; `tracks` are ready-made courses in the Courses tab (`courses/<id>.track`). Every seed topic needs an entry
+  (tests enforce it). `ext:1` = the owner blocks embedding. The learner's company Udemy site is a device setting (`udemyHost`), never in the repo.
 - `app/theme-glass.css` — glass layer (loaded last): frosted panels, nebula backdrop, Brain/Kanban/drawer styles.
 - `app/lg-app.js` — the ⚡ App panel (AI key, sync sign-in, Builder, backup import/export), service-worker registration, update banner.
 - `app/sw.js` — stale-while-revalidate app shell; the build stamps `CACHE` so each deploy purges the old cache.
